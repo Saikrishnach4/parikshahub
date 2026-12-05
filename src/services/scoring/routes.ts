@@ -232,7 +232,10 @@ export function registerRoutes(app: Express, rt: Runtime): void {
       select count(*)::int as n from merit_entries m
       where (m.entry->'trace'->>'sheetId') is null or (m.entry->'trace'->>'keyId') is null or (m.entry->'trace'->>'normalisationId') is null`);
     const [sheetCount] = await rows<{ n: number }>(rt.db, sql`select count(*)::int as n from sheets where not withdrawn`);
-    res.json({ sheets: sheetCount.n, duplicateApplicants, meritEntriesWithoutTrace: untraceable[0].n });
+    // The primary key (sheet, key) already forbids this; the runner checks it anyway.
+    const [duplicateScores] = await rows<{ n: number }>(rt.db, sql`
+      select count(*)::int as n from (select sheet_id, key_id from scores group by 1, 2 having count(*) > 1) d`);
+    res.json({ sheets: sheetCount.n, duplicateApplicants, duplicateScores: duplicateScores.n, meritEntriesWithoutTrace: untraceable[0].n });
   });
 
   app.post('/admin/chaos', async (req, res) => {

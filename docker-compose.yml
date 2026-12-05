@@ -279,7 +279,8 @@ services:
     build: .
     profiles: ["tools"]
     entrypoint: ["node", "dist/runner/cli.js"]
-    volumes: ["./reports:/app/reports"]
+    # The Docker socket lets scenario 12 stop the scoring services. Local test tooling only.
+    volumes: ["./reports:/app/reports", "/var/run/docker.sock:/var/run/docker.sock"]
     environment: { <<: *runnerenv, SERVICE_NAME: runner }
     depends_on: *alldeps
 
@@ -288,6 +289,7 @@ services:
     build: .
     profiles: ["tools"]
     entrypoint: ["npx", "vitest", "run"]
+    volumes: ["./reports:/app/reports", "/var/run/docker.sock:/var/run/docker.sock"]
     environment: { <<: *runnerenv, SERVICE_NAME: tests }
     depends_on: *alldeps
 

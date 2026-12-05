@@ -184,7 +184,7 @@ export function hubFor(centreCode: string): string {
 export interface ExamDayOptions {
   absent?: Set<string>; // roll numbers marked absent
   attendanceFirst?: boolean;
-  faultsFor?: (batchId: string) => HubFaults;
+  faultsFor?: (batchId: string, sheets: PaperSheet[]) => HubFaults;
 }
 
 /** The exam happens: centres send attendance, hubs upload every present candidate's sheet. */
@@ -220,7 +220,7 @@ export async function examDay(ctx: Ctx, opts: ExamDayOptions = {}): Promise<{ sh
   }
   await parallel([...batches.entries()], 6, async ([batchId, batch]) => {
     const hubToken = await ctx.platform.login(`hub-${hubFor(batchId.split('-')[0])}`, DEMO_PASSWORD());
-    await uploadBatch(ctx.platform, hubToken, batchId, batch, ctx.world.questions, opts.faultsFor?.(batchId) ?? {});
+    await uploadBatch(ctx.platform, hubToken, batchId, batch, ctx.world.questions, opts.faultsFor?.(batchId, batch) ?? {});
   });
   if (opts.attendanceFirst === false) await sendAttendance();
   ctx.log(`exam day: ${sheets.length} sheets uploaded in ${batches.size} batches, ${absent.size} absent`);
@@ -332,3 +332,38 @@ export async function throughFirstResult(ctx: Ctx, finalKey: (shift: number) => 
 }
 
 export { buildWorld, revisedKey };
+
+export async function notificationCheck(ctx: Ctx, ref: string): Promise<{ candidates: number; delivered_somewhere: number; byStatus: Array<{ channel: string; status: string; n: number }> }> {
+  return ctx.platform.call('GET', `/api/notifications/admin/check?ref=${encodeURIComponent(ref)}`, undefined, ctx.controller);
+}
+
+/**
+ * Waits until every candidate with a notification for `ref` has a delivery receipt.
+ * Once no SMS is still waiting to be sent, it moves the shared clock past the
+ * fallback window so unconfirmed SMS are followed up on WhatsApp.
+ */
+export async function waitEveryoneNotified(ctx: Ctx, ref: string, expected: number, timeoutMs = 900_000) {
+  return waitFor(`everyone to be notified for ${ref}`, async () => {
+    const c = await notificationCheck(ctx, ref);
+    if (c.candidates >= expected && c.delivered_somewhere >= expected) return c;
+    const waiting = c.byStatus.filter((s) => ['SCHEDULED', 'QUEUED'].includes(s.status)).reduce((n, s) => n + s.n, 0);
+    if (c.candidates >= expected && waiting === 0) await advanceClock(ctx, 11 * 60_000);
+    return undefined;
+  }, timeoutMs, 3000);
+}
+
+export async function cardHistory(ctx: Ctx, applicantId: string): Promise<Array<{ id: string; version: number; status: string; centreId: string; shift: number; seatNo: number }>> {
+  return ctx.platform.call('GET', `/api/exam/admit-cards/history/${applicantId}`, undefined, ctx.controller);
+}
+
+/** Through allocation and a complete bulk admit card run. */
+export async function throughAdmitCards(ctx: Ctx) {
+  await resetAll(ctx);
+  await setupBoard(ctx);
+  await registerApplicants(ctx);
+  await settleAllFees(ctx);
+  const run = await runAllocation(ctx);
+  await ctx.platform.call('POST', '/api/exam/admit-cards/generate', {}, ctx.controller);
+  await waitAdmitCardsDone(ctx);
+  return run;
+}

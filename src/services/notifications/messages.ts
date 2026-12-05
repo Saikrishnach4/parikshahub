@@ -123,6 +123,7 @@ export async function markDelivered(db: Db, clock: Clock, clientMessageId: strin
 /**
  * Finds SMS that were never confirmed delivered (silently dropped, or stuck)
  * and reaches those candidates on WhatsApp instead. Each SMS triggers this once.
+ * Only SENT messages count: one still waiting in the rate-limited queue is not "unreached" yet.
  */
 export async function fallbackUnreached(db: Db, clock: Clock): Promise<number> {
   return db.transaction(async (tx) => {
@@ -131,8 +132,8 @@ export async function fallbackUnreached(db: Db, clock: Clock): Promise<number> {
       tx,
       sql`update notifications set fallback_done = true
           where id in (select id from notifications
-                       where channel = 'SMS' and not fallback_done and status in ('QUEUED', 'SENT', 'FAILED')
-                         and coalesce(sent_at, queued_at) < ${cutoff}
+                       where channel = 'SMS' and not fallback_done and status = 'SENT'
+                         and sent_at < ${cutoff}
                        limit 20000 for update skip locked)
           returning id, applicant_id, ref, text`,
     );
