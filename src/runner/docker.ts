@@ -10,7 +10,15 @@ function dockerApi(method: string, path: string): Promise<{ status: number; body
     const req = http.request({ socketPath: SOCKET, method, path }, (res) => {
       let text = '';
       res.on('data', (c) => (text += c));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: text ? JSON.parse(text) : null }));
+      res.on('end', () => {
+        let body: any = text;
+        try {
+          body = text ? JSON.parse(text) : null;
+        } catch {
+          // some endpoints (for example /_ping) answer plain text
+        }
+        resolve({ status: res.statusCode ?? 0, body });
+      });
     });
     req.on('error', reject);
     req.end();
