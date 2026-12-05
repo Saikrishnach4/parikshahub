@@ -14,7 +14,6 @@ export const Events = {
   SheetRead: 'scan.sheet-read',
   SheetFlagged: 'scan.sheet-flagged',
   ShiftScanClosed: 'scan.shift-closed',
-  AttendanceRecorded: 'scan.attendance-recorded',
   KeyPublished: 'scoring.key-published',
   ObjectionFiled: 'scoring.objection-filed',
   ObjectionDecided: 'scoring.objection-decided',
@@ -122,25 +121,19 @@ export interface SheetReadV2 extends Omit<SheetReadV1, 'responses'> {
 export interface SheetFlaggedV1 {
   sheetId: string;
   serial: string;
-  rollNo: string;
-  shift: number;
-  reason: 'CORRUPT' | 'UNREADABLE' | 'ABSENT' | 'DUPLICATE_CONFLICT' | 'NO_ATTENDANCE';
+  rollNo: string | null;
+  shift: number | null;
+  reason: 'CORRUPT' | 'UNREADABLE' | 'ABSENT' | 'DUPLICATE_CONFLICT' | 'UNKNOWN_ROLL';
+  /** True when scoring must drop a sheet it already received (for example, attendance said ABSENT later). */
+  withdrawn: boolean;
   detail: string;
 }
 
 export interface ShiftScanClosedV1 {
   shift: number;
   sheetCount: number;
-  /** sha256 of the sorted sheet IDs, so scoring can prove it has exactly these sheets. */
+  /** sha256 of the sorted released sheet IDs, so scoring can prove it has exactly these sheets. */
   manifestHash: string;
-  sheetIds: string[];
-}
-
-export interface AttendanceRecordedV1 {
-  rollNo: string;
-  shift: number;
-  status: 'PRESENT' | 'ABSENT';
-  recordedAt: string;
 }
 
 export interface KeyPublishedV1 {
