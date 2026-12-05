@@ -32,6 +32,7 @@ x-app: &app
     ALLOW_RESET: ${ALLOW_RESET:-true}
     ALLOW_FAULTS: ${ALLOW_FAULTS:-true}
     LOG_LEVEL: info
+    DEMO_PASSWORD: ${DEMO_PASSWORD:-demo1234}
   depends_on: &deps
     migrate:
       condition: service_completed_successfully
@@ -118,7 +119,7 @@ services:
       <<: *env
       SERVICE_NAME: gateway
       PORT: "8080"
-      JWT_SECRET: local-demo-jwt-secret
+      JWT_SECRET: ${JWT_SECRET:-local-demo-jwt-secret}
       ALLOW_CLOCK_CONTROL: ${ALLOW_CLOCK_CONTROL:-true}
       REGISTRATION_URL: http://registration:3001
       PAYMENTS_URL: http://payments:3002
