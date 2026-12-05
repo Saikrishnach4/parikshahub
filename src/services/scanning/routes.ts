@@ -136,7 +136,7 @@ export function registerRoutes(app: Express, rt: Runtime): void {
   app.post('/admin/reset', async (req, res) => {
     requireRole(req, 'controller');
     if (!config.allowReset()) throw new HttpError(403, 'Reset is disabled', 'forbidden');
-    await resetTables(rt, ['rolls', 'batches', 'batch_sheets', 'sheets', 'uploads', 'attendance', 'shift_closures'], ['scanning.events', Queues.ingest]);
+    await resetTables(rt, ['rolls', 'batches', 'batch_sheets', 'sheets', 'uploads', 'attendance', 'shift_closures']);
     res.json({ ok: true });
   });
 }

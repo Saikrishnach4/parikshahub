@@ -70,15 +70,11 @@ export function everyWithLock(rt: Runtime, lockId: number, everyMs: number, task
   setInterval(() => void tick(), everyMs).unref();
 }
 
-/** Truncates tables for the scenario runner. Refuses unless ALLOW_RESET=true. */
-export async function resetTables(rt: Runtime, tables: string[], queues: string[]): Promise<void> {
+/**
+ * Truncates this service's tables for the scenario runner. Refuses unless
+ * ALLOW_RESET=true. (The runner purges the queues itself, directly on RabbitMQ.)
+ */
+export async function resetTables(rt: Runtime, tables: string[]): Promise<void> {
   const list = [...tables, 'outbox', 'processed_messages'].map((t) => `"${t}"`).join(', ');
   await rt.db.execute(sql.raw(`truncate table ${list} restart identity cascade`));
-  for (const q of queues) {
-    // Declare first: purging a queue that does not exist would close the channel.
-    await rt.broker.assertQueue(q);
-    for (const suffix of ['', '.retry.1', '.retry.2', '.retry.3', '.retry.4', '.retry.5', '.dlq', '.parked']) {
-      await rt.broker.purge(q + suffix);
-    }
-  }
 }

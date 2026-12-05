@@ -23,14 +23,15 @@ export interface Runtime {
   alert(alert: OpsAlertV1): Promise<void>;
 }
 
-export async function startRuntime(opts: { dbUrlEnv: string; relay?: boolean; poolSize?: number }): Promise<Runtime> {
+export async function startRuntime(opts: { dbUrlEnv: string; relay?: boolean; poolSize?: number; withoutBroker?: boolean }): Promise<Runtime> {
   const name = env('SERVICE_NAME');
   const { db } = createDb(env(opts.dbUrlEnv), opts.poolSize ?? 10);
   const redis = createRedis();
   const clock = new SharedClock(redis);
   await clock.start();
-  const broker = await Broker.connect(config.rabbitUrl());
-  await broker.assertTopology(AllQueues, Subscriptions);
+  // Read-only APIs (lookup) start without the broker, so they stay up when it is down.
+  const broker = opts.withoutBroker ? brokerUnavailable() : await Broker.connect(config.rabbitUrl());
+  if (!opts.withoutBroker) await broker.assertTopology(AllQueues, Subscriptions);
   const store = new ObjectStore();
   await store.ensureBucket();
 
@@ -39,6 +40,7 @@ export async function startRuntime(opts: { dbUrlEnv: string; relay?: boolean; po
   }
 
   const alert = async (a: OpsAlertV1) => {
+    if (opts.withoutBroker) return;
     broker.publishEvent(newMessage(Events.OpsAlert, a));
     await broker.confirm();
   };
@@ -53,4 +55,12 @@ export async function startRuntime(opts: { dbUrlEnv: string; relay?: boolean; po
 
   log.info('runtime started');
   return { name, db, redis, clock, broker, store, alert };
+}
+
+function brokerUnavailable(): Broker {
+  return new Proxy({} as Broker, {
+    get() {
+      throw new Error('This process was started without a broker connection');
+    },
+  });
 }

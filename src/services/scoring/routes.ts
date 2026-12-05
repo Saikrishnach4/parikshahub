@@ -245,11 +245,7 @@ export function registerRoutes(app: Express, rt: Runtime): void {
   app.post('/admin/reset', async (req, res) => {
     requireRole(req, 'controller');
     if (!config.allowReset()) throw new HttpError(403, 'Reset is disabled', 'forbidden');
-    await resetTables(
-      rt,
-      ['candidates', 'sheets', 'shift_closures', 'answer_keys', 'scores', 'scoring_runs', 'scoring_chunks', 'objections', 'posts', 'normalisation_versions', 'normalised_marks', 'result_revisions', 'merit_entries'],
-      ['scoring.events', Queues.scoring, Queues.scoringPipeline],
-    );
+    await resetTables(rt, ['candidates', 'sheets', 'shift_closures', 'answer_keys', 'scores', 'scoring_runs', 'scoring_chunks', 'objections', 'posts', 'normalisation_versions', 'normalised_marks', 'result_revisions', 'merit_entries']);
     await rt.redis.del(CHAOS_KEY);
     res.json({ ok: true });
   });
