@@ -73,7 +73,7 @@ docker compose run --rm runner all --seed 42              # all of them; a JSON 
 docker compose run --rm runner demo --size 600            # reload the demo data
 ```
 
-Each scenario starts by emptying the queues and every service's tables, so run it on a quiet system, not while someone is using the demo. Results for every scenario are in [docs/solution.md](docs/solution.md#scenario-results).
+Each scenario starts by emptying the queues and every service's tables, so run it on a quiet system, not while someone is using the demo. Results for every scenario are in [docs/solution.md](docs/solution.md#6-scenario-results).
 
 The full-scale allocation benchmark (9 lakh applicants and 450 centres, in memory) runs with `docker compose run --rm --entrypoint node runner --max-old-space-size=3000 dist/loadtest/allocation-bench.js`.
 
