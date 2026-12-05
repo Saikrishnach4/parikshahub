@@ -6,6 +6,7 @@ import { resetTables } from '../../lib/consumers';
 import { rows } from '../../lib/db';
 import { HttpError } from '../../lib/errors';
 import { requireRole, requireSelfOrStaff } from '../../lib/http';
+import { AllQueues } from '../../contracts/topology';
 import type { Runtime } from '../../lib/runtime';
 import { markDelivered } from './messages';
 import { alerts, departments, notifications } from './schema';
@@ -50,6 +51,26 @@ export function registerRoutes(app: Express, rt: Runtime): void {
              count(distinct applicant_id) filter (where status = 'DELIVERED')::int as delivered_somewhere
       from notifications where ref = ${ref}`);
     res.json({ ref, byStatus, ...reach });
+  });
+
+  /** Depth of every queue, its DLQ and its parked queue (for the operator). */
+  app.get('/admin/queues', async (req, res) => {
+    requireRole(req, 'controller');
+    const out = [];
+    for (const q of AllQueues) {
+      out.push({ queue: q, ready: await rt.broker.depth(q), dlq: await rt.broker.depth(`${q}.dlq`), parked: await rt.broker.depth(`${q}.parked`) });
+    }
+    res.json(out);
+  });
+
+  /** Moves messages from Q.dlq (or Q.parked) back to Q once the cause is fixed. */
+  app.post('/admin/queues/:queue/replay', async (req, res) => {
+    requireRole(req, 'controller');
+    const queue = String(req.params.queue);
+    if (!AllQueues.includes(queue)) throw new HttpError(404, `No queue ${queue}`, 'not_found');
+    const body = z.object({ from: z.enum(['dlq', 'parked']).default('dlq'), max: z.number().int().min(1).max(100000).default(1000) }).parse(req.body ?? {});
+    const moved = await rt.broker.replay(queue, body.from, body.max);
+    res.json({ queue, from: body.from, moved });
   });
 
   app.post('/admin/reset', async (req, res) => {

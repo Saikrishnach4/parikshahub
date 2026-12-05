@@ -113,6 +113,26 @@ export class Broker {
     return info.messageCount;
   }
 
+  /**
+   * Moves up to `max` messages from a side queue (Q.dlq or Q.parked) back to Q,
+   * with a fresh attempt count. Used after the bug that sent them there is fixed.
+   * Safe because every handler is idempotent.
+   */
+  async replay(queue: string, from: 'dlq' | 'parked', max = 1000): Promise<number> {
+    const side = `${queue}.${from}`;
+    let moved = 0;
+    while (moved < max) {
+      const raw = await this.publisher.get(side, { noAck: false });
+      if (!raw) break;
+      const { 'x-error': _error, ...headers } = raw.properties.headers ?? {};
+      this.publisher.sendToQueue(queue, raw.content, { ...raw.properties, headers: { ...headers, 'x-attempt': 1 } });
+      await this.publisher.waitForConfirms();
+      this.publisher.ack(raw);
+      moved++;
+    }
+    return moved;
+  }
+
   async purge(queue: string): Promise<void> {
     await this.publisher.purgeQueue(queue);
   }
