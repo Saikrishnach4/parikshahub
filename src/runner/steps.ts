@@ -38,18 +38,25 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-/** Polls `check` until it returns a truthy value, or fails with `what` after the timeout. */
+/**
+ * Polls `check` until it returns a truthy value, or fails with `what` after the timeout.
+ * One last check always runs after the deadline: if the whole machine stalled (the
+ * deadline passed while a check was stuck), we judge the system by its state now,
+ * not by a check that was frozen along with everything else.
+ */
 export async function waitFor<T>(what: string, check: () => Promise<T | undefined | false | null>, timeoutMs = 120_000, everyMs = 500): Promise<T> {
   const started = Date.now();
   let lastError: unknown;
-  while (Date.now() - started < timeoutMs) {
+  let deadlinePassed = false;
+  while (!deadlinePassed) {
+    deadlinePassed = Date.now() - started >= timeoutMs;
     try {
       const value = await check();
       if (value) return value;
     } catch (err) {
       lastError = err;
     }
-    await sleep(everyMs);
+    if (!deadlinePassed) await sleep(everyMs);
   }
   throw new Error(`Timed out waiting for ${what}${lastError ? ` (last error: ${String(lastError)})` : ''}`);
 }
