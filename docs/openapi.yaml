@@ -1,0 +1,828 @@
+openapi: 3.1.0
+info:
+  title: ParikshaHub API
+  version: 1.0.0
+  description: |
+    Every endpoint is reached through the gateway under /api (for example /api/lookup/results/{rollNo}).
+    Authenticate with `Authorization: Bearer <token>` from POST /api/auth/login. The gateway turns the token
+    into the caller identity it passes to services; a client-supplied identity header is discarded.
+    Every response carries `x-trace-id`; send one to join an existing trace. Errors are
+    `{error, message, traceId}`. Roles are listed per operation (x-roles).
+    Department webhooks (outbound) are described in docs/events.md and under `webhooks` below.
+servers:
+  - url: http://localhost:8080/api
+    description: local docker compose
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: {type: string}
+        message: {type: string}
+        traceId: {type: string}
+    MarkedAnswer:
+      type: object
+      properties:
+        q: {type: integer}
+        marked: {type: array, items: {type: string, enum: [A, B, C, D]}}
+    KeyItem:
+      type: object
+      properties:
+        q: {type: integer}
+        correct: {type: array, items: {type: string}}
+        dropped: {type: boolean}
+    Applicant:
+      type: object
+      description: Generated fake data only.
+      properties:
+        applicantId: {type: string}
+        rollNo: {type: string}
+        name: {type: string}
+        dob: {type: string, format: date}
+        phone: {type: string}
+        whatsappOptIn: {type: boolean}
+        districtPrefs: {type: array, items: {type: string}}
+        departmentPrefs: {type: array, items: {type: string}}
+        needsGroundFloor: {type: boolean}
+        needsScribe: {type: boolean}
+        feeWaiver: {type: boolean}
+        appliedAt: {type: string, format: date-time}
+    SelectionChanged:
+      type: object
+      properties:
+        departmentCode: {type: string}
+        revisionNo: {type: integer}
+        publishAt: {type: string}
+        reason: {type: string}
+        added: {type: array, items: {type: string}}
+        removed: {type: array, items: {type: string}}
+        selected: {type: array, items: {type: object, properties: {rollNo: {type: string}, rank: {type: integer}}}}
+security:
+  - bearer: []
+paths:
+  /auth/login:
+    post:
+      tags: ["auth"]
+      summary: "Log in. Candidates use roll number + date of birth (YYYY-MM-DD); staff use username + password. Returns a JWT for the Authorization header."
+      x-roles: "public"
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "required": ["username", "password"], "properties": {"username": {"type": "string"}, "password": {"type": "string"}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /admin/clock:
+    get:
+      tags: ["clock"]
+      summary: "Current time on the shared clock (real time plus a test offset)."
+      x-roles: "public"
+      security: []
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    post:
+      tags: ["clock"]
+      summary: "Move the shared clock: {advanceMs}, {setTo} or {reset:true}. Time only moves forward within a test."
+      x-roles: "controller (ALLOW_CLOCK_CONTROL=true)"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"advanceMs": {"type": "integer"}, "setTo": {"type": "string", "format": "date-time"}, "reset": {"type": "boolean"}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /registration/admin/applicants/import:
+    post:
+      tags: ["registration"]
+      summary: "Bulk import of applications (up to 5,000 per call). Idempotent by applicantId; emits applicant.registered per new applicant."
+      x-roles: "controller"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"applicants": {"type": "array", "items": {"$ref": "#/components/schemas/Applicant"}}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /registration/applicants/{applicantId}:
+    parameters:
+      - {name: applicantId, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["registration"]
+      summary: "An applicant's profile. Helpdesk sees phone and date of birth masked."
+      x-roles: "self, helpdesk (masked), controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /registration/applicants/{applicantId}/photo:
+    parameters:
+      - {name: applicantId, in: path, required: true, schema: {type: string}}
+    put:
+      tags: ["registration"]
+      summary: "Upload a new photo (base64). Conditional on the current photo version; only this candidate's admit card is regenerated, at high priority."
+      x-roles: "self, controller"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "required": ["imageBase64"], "properties": {"imageBase64": {"type": "string"}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    get:
+      tags: ["registration"]
+      summary: "The current photo."
+      x-roles: "self, helpdesk, controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /registration/admin/staff:
+    post:
+      tags: ["registration"]
+      summary: "Create or update staff logins."
+      x-roles: "controller"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"users": {"type": "array", "items": {"type": "object"}}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /payments/exam-fee/{applicantId}/pay:
+    parameters:
+      - {name: applicantId, in: path, required: true, schema: {type: string}}
+    post:
+      tags: ["payments"]
+      summary: "Start (or resume) paying the \u20b9500 fee, or claim the waiver. Never starts a second charge: an open attempt is reused, a settled order answers PAID/WAIVED. status CHECKING means the gateway did not answer in time and the reconciler is asking it; do not pay again."
+      x-roles: "self, controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /payments/exam-fee/{applicantId}:
+    parameters:
+      - {name: applicantId, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["payments"]
+      summary: "Fee order and its attempts."
+      x-roles: "self, helpdesk, controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /payments/objections/{objectionId}/pay:
+    parameters:
+      - {name: objectionId, in: path, required: true, schema: {type: string}}
+    post:
+      tags: ["payments"]
+      summary: "Pay the \u20b9100 objection fee."
+      x-roles: "candidate (owner)"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /payments/objections/{objectionId}:
+    parameters:
+      - {name: objectionId, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["payments"]
+      summary: "Objection order and any refund."
+      x-roles: "owner, expert, controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /payments/admin/summary:
+    get:
+      tags: ["payments"]
+      summary: "Money totals (paid, waived, captured attempts, refunds, callbacks)."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /payments/admin/attempts:
+    get:
+      tags: ["payments"]
+      summary: "Attempt \u2192 order map, used by the runner to reconcile against the gateway's own ledger."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /exam/centres/import:
+    post:
+      tags: ["exam"]
+      summary: "Import centres (seats, ground-floor seats, scribe places, district)."
+      x-roles: "controller"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"centres": {"type": "array", "items": {"type": "object"}}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /exam/centres:
+    get:
+      tags: ["exam"]
+      summary: "Centres with status."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /exam/candidates/summary:
+    get:
+      tags: ["exam"]
+      summary: "How many candidates exam knows and how many have settled fees."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /exam/allocation/runs:
+    post:
+      tags: ["exam"]
+      summary: "Start a full allocation in the background ({dryRun:true} computes and hashes without saving). Refused once admit cards exist."
+      x-roles: "controller"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"dryRun": {"type": "boolean"}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    get:
+      tags: ["exam"]
+      summary: "Recent runs."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /exam/allocation/runs/{runId}:
+    parameters:
+      - {name: runId, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["exam"]
+      summary: "One run: status, input/output hash, allocated, unallocated, moved."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /exam/allocation/check:
+    get:
+      tags: ["exam"]
+      summary: "Invariant 2/3 check against stored seats: overfilled slots, accessibility misses, unseated, seat hash."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /exam/centres/{centreId}/cancel:
+    parameters:
+      - {name: centreId, in: path, required: true, schema: {type: string}}
+    post:
+      tags: ["exam"]
+      summary: "Cancel a centre: its candidates are relocated (priority 9), cards reissued, old cards invalidated."
+      x-roles: "controller"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"reason": {"type": "string"}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /exam/seats:
+    get:
+      tags: ["exam"]
+      summary: "All seats, paged by applicant ID (?after=&limit=)."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /exam/seats/{applicantId}:
+    parameters:
+      - {name: applicantId, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["exam"]
+      summary: "One candidate's seat."
+      x-roles: "self, helpdesk, controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /exam/admit-cards/generate:
+    post:
+      tags: ["exam"]
+      summary: "Queue admit cards for every seated candidate without a valid card (bulk priority)."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /exam/admit-cards/progress:
+    get:
+      tags: ["exam"]
+      summary: "Counts by status, duplicates, gaps, stale cards."
+      x-roles: "controller, helpdesk"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /exam/admit-cards/history/{applicantId}:
+    parameters:
+      - {name: applicantId, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["exam"]
+      summary: "Every version of a candidate's card."
+      x-roles: "self, helpdesk, controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /exam/admin/chaos:
+    post:
+      tags: ["exam"]
+      summary: "Make the admit card worker crash after N cards, or slow each job down."
+      x-roles: "controller (test)"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"worker": {"type": "string", "enum": ["admit-cards", "allocation"]}, "crashAfter": {"type": "integer"}, "slowMsPerJob": {"type": "integer"}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scanning/batches:
+    post:
+      tags: ["scanning"]
+      summary: "Step 1 of an upload: send the batch manifest (serial + sha256 of each image). Answers with the serials still missing, so a broken upload resumes. A different manifest for an existing batch ID is refused (409)."
+      x-roles: "hub, controller"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "required": ["batchId", "sheets"], "properties": {"batchId": {"type": "string"}, "sheets": {"type": "array", "items": {"type": "object", "properties": {"serial": {"type": "string"}, "sha256": {"type": "string"}}}}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scanning/batches/{batchId}:
+    parameters:
+      - {name: batchId, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["scanning"]
+      summary: "Batch progress and missing serials."
+      x-roles: "hub, controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scanning/batches/{batchId}/sheets/{serial}:
+    parameters:
+      - {name: batchId, in: path, required: true, schema: {type: string}}
+      - {name: serial, in: path, required: true, schema: {type: string}}
+    put:
+      tags: ["scanning"]
+      summary: "Step 2: one image per call (raw bytes, application/octet-stream). Safe to repeat. Outcomes: NEW, DUPLICATE, REPLACED_CORRUPT (rescan), CONFLICT. A cut-off upload fails the hash check (422) and is simply sent again."
+      x-roles: "hub, controller"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scanning/attendance:
+    post:
+      tags: ["scanning"]
+      summary: "Attendance records from a centre, in any order and any time; the newest recordedAt wins per roll and shift."
+      x-roles: "hub, controller"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"centreCode": {"type": "string"}, "records": {"type": "array", "items": {"type": "object", "properties": {"rollNo": {"type": "string"}, "shift": {"type": "integer"}, "status": {"type": "string", "enum": ["PRESENT", "ABSENT"]}, "recordedAt": {"type": "string", "format": "date-time"}}}}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scanning/review:
+    get:
+      tags: ["scanning"]
+      summary: "Sheets that need a person (faint, corrupt, duplicate conflict), with a short-lived image link."
+      x-roles: "reviewer, controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scanning/review/{sheetId}:
+    parameters:
+      - {name: sheetId, in: path, required: true, schema: {type: string}}
+    post:
+      tags: ["scanning"]
+      summary: "Enter what the sheet says (and roll/shift if the image was corrupt)."
+      x-roles: "reviewer"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"answers": {"type": "array", "items": {"$ref": "#/components/schemas/MarkedAnswer"}}, "rollNo": {"type": "string"}, "shift": {"type": "integer"}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scanning/review/{sheetId}/void:
+    parameters:
+      - {name: sheetId, in: path, required: true, schema: {type: string}}
+    post:
+      tags: ["scanning"]
+      summary: "Void a sheet that cannot be resolved."
+      x-roles: "reviewer, controller"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"reason": {"type": "string"}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scanning/shifts/{shift}/status:
+    parameters:
+      - {name: shift, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["scanning"]
+      summary: "What still blocks closing a shift."
+      x-roles: "controller, reviewer"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scanning/shifts/{shift}/close:
+    parameters:
+      - {name: shift, in: path, required: true, schema: {type: string}}
+    post:
+      tags: ["scanning"]
+      summary: "Close scanning for a shift (409 while sheets are open or present candidates have no sheet; {force:true} overrides and is logged)."
+      x-roles: "controller"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"force": {"type": "boolean"}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scanning/sheets/{serial}:
+    parameters:
+      - {name: serial, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["scanning"]
+      summary: "One sheet's read and release state."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scanning/admin/check:
+    get:
+      tags: ["scanning"]
+      summary: "Invariant 4 numbers: manifest entries, sheets, uploads, lost serials, double releases."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/keys:
+    post:
+      tags: ["scoring"]
+      summary: "Publish a key version for a shift (PROVISIONAL or FINAL). Re-scoring starts in the same transaction."
+      x-roles: "expert"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"shift": {"type": "integer"}, "stage": {"type": "string", "enum": ["PROVISIONAL", "FINAL"]}, "items": {"type": "array", "items": {"$ref": "#/components/schemas/KeyItem"}}, "note": {"type": "string"}, "objectionDeadline": {"type": "string", "format": "date-time"}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    get:
+      tags: ["scoring"]
+      summary: "Published key versions."
+      x-roles: "public"
+      security: []
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/runs:
+    get:
+      tags: ["scoring"]
+      summary: "Scoring runs and their progress."
+      x-roles: "controller, expert"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/candidates/{applicantId}/response-sheet:
+    parameters:
+      - {name: applicantId, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["scoring"]
+      summary: "The candidate's read answers marked against the latest key."
+      x-roles: "self, helpdesk, controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/objections:
+    post:
+      tags: ["scoring"]
+      summary: "File an objection against the provisional key (within the deadline). One per candidate, key and question."
+      x-roles: "candidate"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"question": {"type": "integer"}, "claim": {"type": "string"}, "proposed": {"type": "array", "items": {"type": "string"}}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    get:
+      tags: ["scoring"]
+      summary: "Objections."
+      x-roles: "candidate (own), expert, controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/objections/summary:
+    get:
+      tags: ["scoring"]
+      summary: "Counts by shift, question, status and refund."
+      x-roles: "expert, controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/objections/decide:
+    post:
+      tags: ["scoring"]
+      summary: "Decide all paid objections on one question at once."
+      x-roles: "expert"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"shift": {"type": "integer"}, "question": {"type": "integer"}, "upheld": {"type": "boolean"}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/posts:
+    post:
+      tags: ["scoring"]
+      summary: "Posts per department."
+      x-roles: "controller"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"posts": {"type": "array", "items": {"type": "object", "properties": {"departmentCode": {"type": "string"}, "posts": {"type": "integer"}}}}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/readiness:
+    get:
+      tags: ["scoring"]
+      summary: "Whether results can be published, and what blocks it."
+      x-roles: "controller, expert"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/normalisations:
+    get:
+      tags: ["scoring"]
+      summary: "Normalisation versions (parameters per shift, key IDs)."
+      x-roles: "controller, expert"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    post:
+      tags: ["scoring"]
+      summary: "Recompute normalisation now (a new version). `fault` exists only with ALLOW_FAULTS=true, for scenario 14."
+      x-roles: "controller"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"reason": {"type": "string"}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/revisions:
+    post:
+      tags: ["scoring"]
+      summary: "Stage a result revision for an announced future minute. Refused (409) unless every sheet is scored on the final key and normalisation is current."
+      x-roles: "controller"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"publishAt": {"type": "string", "format": "date-time"}, "reason": {"type": "string"}, "normalisationVersion": {"type": "integer"}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    get:
+      tags: ["scoring"]
+      summary: "All revisions."
+      x-roles: "controller, expert"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/revisions/{no}/merit:
+    parameters:
+      - {name: no, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["scoring"]
+      summary: "A revision's merit list."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    delete:
+      tags: ["scoring"]
+      summary: "Delete a merit list (scenario 18)."
+      x-roles: "controller (ALLOW_RESET)"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/revisions/{no}/rebuild:
+    parameters:
+      - {name: no, in: path, required: true, schema: {type: string}}
+    post:
+      tags: ["scoring"]
+      summary: "Rebuild a merit list from stored history; restored only if it hashes to the published snapshot."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/admin/check:
+    get:
+      tags: ["scoring"]
+      summary: "Invariant 4/5 numbers and event versions seen."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/admin/chaos:
+    post:
+      tags: ["scoring"]
+      summary: "Crash the scoring worker half-way through a chunk after N chunks."
+      x-roles: "controller (test)"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"crashAfterChunks": {"type": "integer"}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /lookup/results/{rollNo}:
+    parameters:
+      - {name: rollNo, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["lookup (read model)"]
+      summary: "The candidate's result: every visible revision, newest first, with the reason and why marks changed from the provisional key. 404 not_published before the announced minute. Served from the lookup read model and Redis; works with scoring down."
+      x-roles: "public with ?dob=, or the candidate"
+      security: [{}, {bearer: []}]
+      parameters:
+        - {name: dob, in: query, required: false, schema: {type: string, format: date}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /lookup/admit-cards/{rollNo}:
+    parameters:
+      - {name: rollNo, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["lookup (read model)"]
+      summary: "READY with a download link, or QUEUED with how many cards are ahead."
+      x-roles: "public with ?dob=, or the candidate"
+      security: [{}, {bearer: []}]
+      parameters:
+        - {name: dob, in: query, required: false, schema: {type: string, format: date}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /lookup/verify/{cardId}:
+    parameters:
+      - {name: cardId, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["lookup (read model)"]
+      summary: "QR check: VALID or INVALID (replaced/withdrawn). Shows no name or photo."
+      x-roles: "public"
+      security: []
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /lookup/departments/{code}/selections:
+    parameters:
+      - {name: code, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["lookup (read model)"]
+      summary: "Pull the current selection list for a department."
+      x-roles: "department (own code), controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /lookup/status:
+    get:
+      tags: ["lookup (read model)"]
+      summary: "Loaded and visible revisions on this replica."
+      x-roles: "public"
+      security: []
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /notifications/notifications/{applicantId}:
+    parameters:
+      - {name: applicantId, in: path, required: true, schema: {type: string}}
+    get:
+      tags: ["notifications"]
+      summary: "Messages sent to a candidate and their status per channel."
+      x-roles: "self, helpdesk, controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /notifications/departments:
+    post:
+      tags: ["notifications"]
+      summary: "Register department webhook URLs."
+      x-roles: "controller"
+      requestBody:
+        content:
+          application/json:
+            schema: {"type": "object", "properties": {"departments": {"type": "array", "items": {"type": "object", "properties": {"code": {"type": "string"}, "webhookUrl": {"type": "string"}}}}}}
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /notifications/webhooks:
+    get:
+      tags: ["notifications"]
+      summary: "Department deliveries by status."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /notifications/alerts:
+    get:
+      tags: ["notifications"]
+      summary: "Operational alerts."
+      x-roles: "controller, reviewer, helpdesk"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /notifications/admin/check:
+    get:
+      tags: ["notifications"]
+      summary: "Invariant 9 numbers for a notification ref (?ref=RESULT:r1)."
+      x-roles: "controller"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /registration/admin/reset:
+    post:
+      tags: ["registration"]
+      summary: "Empty this service's tables (scenario runner only)."
+      x-roles: "controller (ALLOW_RESET=true; disabled in production)"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /payments/admin/reset:
+    post:
+      tags: ["payments"]
+      summary: "Empty this service's tables (scenario runner only)."
+      x-roles: "controller (ALLOW_RESET=true; disabled in production)"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /exam/admin/reset:
+    post:
+      tags: ["exam"]
+      summary: "Empty this service's tables (scenario runner only)."
+      x-roles: "controller (ALLOW_RESET=true; disabled in production)"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scanning/admin/reset:
+    post:
+      tags: ["scanning"]
+      summary: "Empty this service's tables (scenario runner only)."
+      x-roles: "controller (ALLOW_RESET=true; disabled in production)"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /scoring/admin/reset:
+    post:
+      tags: ["scoring"]
+      summary: "Empty this service's tables (scenario runner only)."
+      x-roles: "controller (ALLOW_RESET=true; disabled in production)"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /lookup/admin/reset:
+    post:
+      tags: ["lookup"]
+      summary: "Empty this service's tables (scenario runner only)."
+      x-roles: "controller (ALLOW_RESET=true; disabled in production)"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /notifications/admin/reset:
+    post:
+      tags: ["notifications"]
+      summary: "Empty this service's tables (scenario runner only)."
+      x-roles: "controller (ALLOW_RESET=true; disabled in production)"
+      responses:
+        '200': {description: OK}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+webhooks:
+  selectionChanged:
+    post:
+      summary: Sent to each department when a revision changes its list. Signed; see docs/events.md for verification.
+      parameters:
+        - {name: x-ph-event-id, in: header, required: true, schema: {type: string}}
+        - {name: x-ph-timestamp, in: header, required: true, schema: {type: string}}
+        - {name: x-ph-signature, in: header, required: true, schema: {type: string}, description: 'hex HMAC-SHA256 of "<timestamp>.<raw body>"'}
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SelectionChanged'}
+      responses:
+        '200': {description: Accepted. Any other status is retried with back-off for up to 72 hours.}
