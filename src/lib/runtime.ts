@@ -8,6 +8,7 @@ import { log } from './logger';
 import { newMessage } from './message';
 import { Events, type OpsAlertV1 } from '../contracts/events';
 import { OutboxRelay } from './outbox';
+import { AllQueues, Subscriptions } from '../contracts/topology';
 import { createRedis } from './redis';
 import { ObjectStore } from './s3';
 
@@ -29,6 +30,7 @@ export async function startRuntime(opts: { dbUrlEnv: string; relay?: boolean; po
   const clock = new SharedClock(redis);
   await clock.start();
   const broker = await Broker.connect(config.rabbitUrl());
+  await broker.assertTopology(AllQueues, Subscriptions);
   const store = new ObjectStore();
   await store.ensureBucket();
 

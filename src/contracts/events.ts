@@ -16,6 +16,7 @@ export const Events = {
   ShiftScanClosed: 'scan.shift-closed',
   AttendanceRecorded: 'scan.attendance-recorded',
   KeyPublished: 'scoring.key-published',
+  ObjectionFiled: 'scoring.objection-filed',
   ObjectionDecided: 'scoring.objection-decided',
   ResultRevisionStaged: 'scoring.result-revision-staged',
   SelectionChanged: 'scoring.selection-changed',
@@ -147,6 +148,14 @@ export interface KeyPublishedV1 {
   shift: number;
   version: number;
   stage: 'PROVISIONAL' | 'FINAL';
+}
+
+export interface ObjectionFiledV1 {
+  objectionId: string;
+  applicantId: string;
+  shift: number;
+  question: number;
+  amountPaise: number;
 }
 
 export interface ObjectionDecidedV1 {

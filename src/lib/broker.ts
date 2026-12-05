@@ -85,6 +85,12 @@ export class Broker {
     }
   }
 
+  /** Declares every queue and binding in the platform (see contracts/topology.ts). */
+  async assertTopology(queues: string[], subscriptions: Record<string, string[]>): Promise<void> {
+    for (const q of queues) await this.assertQueue(q);
+    for (const [queue, types] of Object.entries(subscriptions)) await this.bindEvents(queue, types);
+  }
+
   /** Publishes without waiting; call `confirm()` to wait for the broker to accept everything. */
   publishEvent(message: Message): void {
     this.publisher.publish(EVENTS_EXCHANGE, message.type, encode(message), properties(message, 0));
@@ -100,7 +106,8 @@ export class Broker {
 
   /** Number of messages waiting in a queue (used for back-pressure). */
   async depth(queue: string): Promise<number> {
-    const info = await this.publisher.checkQueue(queue);
+    // assertQueue (not checkQueue): checking a missing queue would close the channel.
+    const info = await this.publisher.assertQueue(queue, { durable: true, arguments: { 'x-max-priority': MAX_PRIORITY } });
     return info.messageCount;
   }
 
