@@ -12,3 +12,9 @@ export function verify(secret: string, timestamp: string, body: string, signatur
   const given = Buffer.from(signature, 'hex');
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
+
+/** Replay protection: a signed timestamp more than `toleranceSec` away from now is refused. */
+export function isFresh(timestamp: string, now: Date, toleranceSec = 300): boolean {
+  const seconds = Number(timestamp);
+  return Number.isFinite(seconds) && Math.abs(now.getTime() / 1000 - seconds) <= toleranceSec;
+}

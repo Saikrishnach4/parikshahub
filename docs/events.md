@@ -91,7 +91,7 @@ POST <webhook url>
 content-type: application/json
 x-ph-event-id: <delivery id; the same id on every retry>
 x-ph-timestamp: <unix seconds>
-x-ph-signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<raw body>">
+x-ph-signature: <lowercase hex HMAC-SHA256 of "<timestamp>.<raw body>">
 ```
 
 ```json
@@ -104,15 +104,15 @@ x-ph-signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<raw body>">
 
 1. Read the raw request body as bytes. Do not re-serialise parsed JSON.
 2. Compute `HMAC-SHA256(secret, timestamp + "." + rawBody)` as lowercase hex.
-3. Compare it with the value after `sha256=` using a constant-time comparison.
+3. Compare it with `x-ph-signature` using a constant-time comparison.
 4. Reject requests whose timestamp is more than 5 minutes from your clock (replay protection).
 5. Deduplicate by `x-ph-event-id`. Apply a list only if its `revisionNo` is greater than the last one you applied, because a retry for an old revision may arrive after a newer one.
 
-The department simulator (`src/simulators/department.ts`) does exactly this, using `verify()` from `src/lib/hmac.ts`:
+The department simulator (`src/simulators/department.ts`) does steps 1–5, using `isFresh()` and `verify()` from `src/lib/hmac.ts`:
 
 ```ts
 const expected = createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
-timingSafeEqual(Buffer.from(expected), Buffer.from(signature.replace('sha256=', '')));
+const ok = expected.length === signature.length && timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(signature, 'hex'));
 ```
 
 In this demo each department's secret is derived as `sha256("<DEPARTMENT_SECRET_SEED>:<code>")`. In production each department would get its own secret, issued out of band and stored in a secrets manager.

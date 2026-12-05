@@ -2,7 +2,7 @@
 // signature exactly as a real department should (see docs/events.md), and can
 // be switched "down" per department.
 import { env } from '../lib/config';
-import { verify } from '../lib/hmac';
+import { isFresh, verify } from '../lib/hmac';
 import { finish, listen } from '../lib/http';
 import { departmentSecret } from '../services/notifications/department-secrets';
 import { createSimulator } from './common';
@@ -24,7 +24,7 @@ async function main() {
     received.clear();
     Object.keys(stats).forEach((k) => ((stats as Record<string, number>)[k] = 0));
   });
-  const { app, faults } = sim;
+  const { app, faults, clock } = sim;
 
   app.post('/hooks/:dept', (req, res) => {
     const dept = req.params.dept;
@@ -34,7 +34,8 @@ async function main() {
       return;
     }
     const body = JSON.stringify(req.body);
-    const ok = verify(departmentSecret(master, dept), req.header('x-ph-timestamp') ?? '', body, req.header('x-ph-signature') ?? '');
+    const timestamp = req.header('x-ph-timestamp') ?? '';
+    const ok = isFresh(timestamp, clock.now()) && verify(departmentSecret(master, dept), timestamp, body, req.header('x-ph-signature') ?? '');
     if (!ok) {
       stats.badSignature += 1;
       res.status(401).json({ error: 'bad signature' });
