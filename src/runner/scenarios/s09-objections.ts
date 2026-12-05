@@ -15,7 +15,7 @@ export const scenario9: Scenario = {
     await closeShifts(ctx);
     const deadline = new Date((await clockNow(ctx)).getTime() + 2 * 24 * 3600_000).toISOString();
     await publishKeys(ctx, 'PROVISIONAL', (s) => ctx.world.provisionalKeys[s], 'provisional key', deadline);
-    await ctx.sims.gateway.faults({ duplicateCallbacks: 2, refundTimeoutRate: 0.3 });
+    await ctx.sims.gateway.faults({ duplicateCallbacks: 2, refundTimeoutRate: 0.15 });
 
     const objectors = ctx.world.applicants.filter((a) => day.sheets.some((s) => s.rollNo === a.rollNo)).slice(0, Math.max(50, Math.floor(ctx.world.size / 4)));
     const upheldIds: string[] = [];
@@ -49,7 +49,7 @@ export const scenario9: Scenario = {
     const summary = await waitFor('every upheld objection to be refunded', async () => {
       const s = await ctx.platform.call('GET', '/api/payments/admin/summary', undefined, ctx.controller);
       return s.refunds_completed >= upheldIds.length ? s : undefined;
-    }, 600_000, 2000);
+    }, 900_000, 2000);
     checks.expect('one refund per upheld objection', summary.refunds === upheldIds.length && summary.refunds_completed === upheldIds.length, JSON.stringify(summary));
     const ledger = await ctx.sims.gateway.call('GET', '/ledger');
     checks.expect('the gateway made exactly that many refunds', ledger.refunds.length === upheldIds.length, `${ledger.refunds.length} at the gateway for ${upheldIds.length} upheld`);

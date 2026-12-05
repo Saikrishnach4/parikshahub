@@ -54,6 +54,20 @@ export type UploadOutcome = 'NEW' | 'DUPLICATE' | 'REPLACED_CORRUPT' | 'CONFLICT
  * upload is refused and simply retried). A serial we already hold is never
  * stored or scored twice.
  */
+/**
+ * What an upload means, given the sheet we already hold for that serial (if any):
+ *  NEW               first time we see this serial
+ *  DUPLICATE         same bytes again: nothing to do
+ *  REPLACED_CORRUPT  a fresh scan of a sheet whose first image could not be read
+ *  CONFLICT          a different picture of a sheet we already read: keep the first, record it
+ */
+export function classifyUpload(existing: { sha256: string; readState: string } | undefined, digest: string): UploadOutcome {
+  if (!existing) return 'NEW';
+  if (existing.sha256 === digest) return 'DUPLICATE';
+  if (existing.readState === 'CORRUPT') return 'REPLACED_CORRUPT';
+  return 'CONFLICT';
+}
+
 export async function acceptUpload(db: Db, store: ObjectStore, clock: Clock, batchId: string, serial: string, image: Buffer): Promise<UploadOutcome> {
   const [expected] = await db.select().from(batchSheets).where(and(eq(batchSheets.batchId, batchId), eq(batchSheets.serial, serial)));
   if (!expected) throw new HttpError(404, 'Sheet is not in this batch manifest', 'not_in_manifest');
@@ -67,24 +81,16 @@ export async function acceptUpload(db: Db, store: ObjectStore, clock: Clock, bat
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${serial}))`);
     const [existing] = await tx.select().from(sheets).where(eq(sheets.serial, serial));
-    let outcome: UploadOutcome;
-    if (!existing) {
+    const outcome = classifyUpload(existing, digest);
+    if (outcome === 'NEW') {
       const [created] = await tx
         .insert(sheets)
         .values({ serial, sha256: digest, imageKey, firstBatchId: batchId, readState: 'UPLOADED', uploadedAt: clock.now() })
         .returning();
       await enqueueJobs(tx, [{ queue: Queues.ingest, type: 'sheet.ingest', payload: { sheetId: created.id } }]);
-      outcome = 'NEW';
-    } else if (existing.sha256 === digest) {
-      outcome = 'DUPLICATE';
-    } else if (existing.readState === 'CORRUPT') {
-      // A fresh scan of a sheet whose first image was corrupt replaces it.
-      await tx.update(sheets).set({ sha256: digest, imageKey, readState: 'UPLOADED', detail: 'rescanned after corrupt image' }).where(eq(sheets.id, existing.id));
-      await enqueueJobs(tx, [{ queue: Queues.ingest, type: 'sheet.ingest', payload: { sheetId: existing.id } }]);
-      outcome = 'REPLACED_CORRUPT';
-    } else {
-      // Same serial, different picture, first one fine: keep the first, record the conflict.
-      outcome = 'CONFLICT';
+    } else if (outcome === 'REPLACED_CORRUPT') {
+      await tx.update(sheets).set({ sha256: digest, imageKey, readState: 'UPLOADED', detail: 'rescanned after corrupt image' }).where(eq(sheets.id, existing!.id));
+      await enqueueJobs(tx, [{ queue: Queues.ingest, type: 'sheet.ingest', payload: { sheetId: existing!.id } }]);
     }
     await tx.insert(uploads).values({ batchId, serial, sha256: digest, outcome, at: clock.now() });
     await tx.update(batchSheets).set({ received: true }).where(and(eq(batchSheets.batchId, batchId), eq(batchSheets.serial, serial)));
