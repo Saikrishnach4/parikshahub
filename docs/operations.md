@@ -10,10 +10,10 @@ Use one VM with Docker, at least 4 vCPUs and 8 GB, for example an e2-standard-4 
 
 ```sh
 git clone <repo> && cd parikshahub
-cp .env.example .env            # change every password; set ALLOW_CLOCK_CONTROL=false and ALLOW_RESET=false
+cp .env.example .env            # set PUBLIC_URL; set ALLOW_RESET=false and ALLOW_CLOCK_CONTROL=false
                                 # if the demo should not be resettable
 docker compose up -d --build
-docker compose run --rm seed    # demo data: 1,200 fake candidates, results published
+docker compose run --rm seed    # demo data: 600 fake candidates (DEMO_SIZE), results published
 ```
 
 Put a TLS proxy (Caddy, or a cloud load balancer) in front of port 8080. Only the gateway needs to be public. The simulators, RabbitMQ, Postgres, Redis and MinIO stay on the private Docker network.
@@ -31,7 +31,7 @@ The same image and the same processes, run on managed infrastructure:
 | Object storage | S3 or GCS (sheet images, admit cards, result snapshots, photos) |
 | Edge | CDN for the static UI. The result API sets `private, max-age=30`, and its 404 before publication is never cached. |
 
-Configuration is environment variables only (see `.env.example`). Migrations run as a one-off job (`migrate`) before a release. Every message handler is idempotent and every schema change is additive, so a rolling deploy can mix old and new versions (ADR-8).
+Configuration is environment variables only (see `.env.example` and `docker-compose.yml`). The passwords in `docker-compose.yml` protect a local demo only; in production every secret comes from the platform's secret store. Migrations run as a one-off job (`migrate`) before a release. Every message handler is idempotent and every schema change is additive, so a rolling deploy can mix old and new versions (ADR-8).
 
 ## Admit card release
 
@@ -79,7 +79,7 @@ Measured: 3,000 SMS in 30.3 s, which is 99 per second, at the limit and never ov
 - **A crashed worker** loses nothing. Unacknowledged messages go back to the queue. Sweepers (one replica at a time, under an advisory lock) re-queue work stuck in progress, such as admit cards and scoring chunks.
 - **A broker outage** stops publishing but not writing. Business transactions still commit with their outbox rows, and relays publish the backlog when the broker returns.
 - **A department down for hours** has its webhooks retried with growing back-off for up to 72 hours. It can also pull the latest revision at any time.
-- **Replaying the DLQ** after a fix: `POST /api/<service>/admin/dlq/replay` moves messages back to the main queue. Handlers are idempotent, so a replay is safe.
+- **Seeing and replaying the DLQ.** `GET /api/notifications/admin/queues` lists the depth of every queue, its DLQ and its parked queue. After a fix, `POST /api/notifications/admin/queues/<queue>/replay` with `{"from": "dlq"}` (or `"parked"`, once a consumer that understands the newer version is deployed) moves the messages back to the main queue with a fresh attempt count. Handlers are idempotent, so a replay is safe. Both need the controller role.
 
 ## How marks and money stay correct
 
