@@ -1,0 +1,301 @@
+# ParikshaHub: `docker compose up --build` starts everything, then loads demo data.
+#   Web UI and API:        http://localhost:8080
+#   RabbitMQ console:      http://localhost:15672  (ph / ph)
+#   MinIO console:         http://localhost:9001   (phminio / phminio-local-only)
+#   Gateway simulator:     http://localhost:4001   (checkout pages)
+# All passwords here protect a local demo only. They are not real secrets.
+
+x-app: &app
+  image: parikshahub:local
+  build: .
+  restart: unless-stopped
+  environment: &env
+    RABBIT_URL: amqp://ph:ph@rabbitmq:5672
+    REDIS_URL: redis://redis:6379
+    S3_ENDPOINT: http://minio:9000
+    S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+    S3_ACCESS_KEY: phminio
+    S3_SECRET_KEY: phminio-local-only
+    S3_BUCKET: parikshahub
+    PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+    GATEWAY_URL: http://sim-gateway:4001
+    GATEWAY_PUBLIC_URL: ${GATEWAY_PUBLIC_URL:-http://localhost:4001}
+    GATEWAY_WEBHOOK_SECRET: local-gateway-secret
+    PAYMENTS_CALLBACK_URL: http://payments:3002/gateway/callback
+    SMS_VENDOR_URL: http://sim-sms:4002
+    WHATSAPP_VENDOR_URL: http://sim-whatsapp:4003
+    NOTIFICATIONS_INTERNAL_URL: http://notifications:3007
+    DEPARTMENT_SECRET_SEED: local-department-seed
+    QUESTIONS_PER_SHIFT: ${QUESTIONS_PER_SHIFT:-150}
+    FALLBACK_AFTER_MS: "600000"
+    ALLOW_RESET: ${ALLOW_RESET:-true}
+    ALLOW_FAULTS: ${ALLOW_FAULTS:-true}
+    LOG_LEVEL: info
+  depends_on: &deps
+    migrate:
+      condition: service_completed_successfully
+    rabbitmq:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    minio:
+      condition: service_started
+  healthcheck: &health
+    test: ["CMD-SHELL", "wget -qO- http://localhost:$${PORT}/health || exit 1"]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+
+x-worker: &worker
+  <<: *app
+  healthcheck:
+    disable: true
+
+services:
+  # ---------- data stores, broker, object store ----------
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: postgres-local-only
+    command: ["postgres", "-c", "max_connections=400", "-c", "shared_buffers=256MB"]
+    volumes:
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 30
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ph
+      RABBITMQ_DEFAULT_PASS: ph
+    ports: ["15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      retries: 30
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: phminio
+      MINIO_ROOT_PASSWORD: phminio-local-only
+    ports: ["9000:9000", "9001:9001"]
+    volumes:
+      - miniodata:/data
+
+  migrate:
+    image: parikshahub:local
+    build: .
+    command: ["node", "dist/migrate.js"]
+    environment:
+      PGHOST: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ---------- services (each owns its database) ----------
+  gateway:
+    <<: *app
+    command: ["node", "dist/services/gateway/main.js"]
+    environment:
+      <<: *env
+      SERVICE_NAME: gateway
+      PORT: "8080"
+      JWT_SECRET: local-demo-jwt-secret
+      ALLOW_CLOCK_CONTROL: ${ALLOW_CLOCK_CONTROL:-true}
+      REGISTRATION_URL: http://registration:3001
+      PAYMENTS_URL: http://payments:3002
+      EXAM_URL: http://exam:3003
+      SCANNING_URL: http://scanning:3004
+      SCORING_URL: http://scoring:3005
+      LOOKUP_URL: http://lookup:3006
+      NOTIFICATIONS_URL: http://notifications:3007
+    ports: ["8080:8080"]
+
+  registration:
+    <<: *app
+    command: ["node", "dist/services/registration/main.js"]
+    environment: { <<: *env, SERVICE_NAME: registration, PORT: "3001", DATABASE_URL: "postgres://registration:registration-local@postgres:5432/registration" }
+
+  payments:
+    <<: *app
+    command: ["node", "dist/services/payments/main.js"]
+    environment: { <<: *env, SERVICE_NAME: payments, PORT: "3002", DATABASE_URL: "postgres://payments:payments-local@postgres:5432/payments" }
+
+  exam:
+    <<: *app
+    command: ["node", "dist/services/exam/main.js"]
+    environment: { <<: *env, SERVICE_NAME: exam, PORT: "3003", DATABASE_URL: "postgres://exam:exam-local@postgres:5432/exam" }
+
+  scanning:
+    <<: *app
+    command: ["node", "dist/services/scanning/main.js"]
+    environment: { <<: *env, SERVICE_NAME: scanning, PORT: "3004", DATABASE_URL: "postgres://scanning:scanning-local@postgres:5432/scanning" }
+
+  scoring:
+    <<: *app
+    command: ["node", "dist/services/scoring/main.js"]
+    environment: { <<: *env, SERVICE_NAME: scoring, PORT: "3005", DATABASE_URL: "postgres://scoring:scoring-local@postgres:5432/scoring" }
+
+  lookup:
+    <<: *app
+    command: ["node", "dist/services/lookup/main.js"]
+    environment: { <<: *env, SERVICE_NAME: lookup, PORT: "3006", DATABASE_URL: "postgres://lookup:lookup-local@postgres:5432/lookup" }
+
+  notifications:
+    <<: *app
+    command: ["node", "dist/services/notifications/main.js"]
+    environment: { <<: *env, SERVICE_NAME: notifications, PORT: "3007", DATABASE_URL: "postgres://notifications:notifications-local@postgres:5432/notifications" }
+
+  # ---------- workers (scale any of them: docker compose up -d --scale admit-card-worker=4) ----------
+  payments-worker:
+    <<: *worker
+    command: ["node", "dist/services/payments/worker.js"]
+    environment: { <<: *env, SERVICE_NAME: payments-worker, DATABASE_URL: "postgres://payments:payments-local@postgres:5432/payments" }
+
+  allocation-worker:
+    <<: *worker
+    command: ["node", "--max-old-space-size=3072", "dist/services/exam/allocation-worker.js"]
+    environment: { <<: *env, SERVICE_NAME: allocation-worker, DATABASE_URL: "postgres://exam:exam-local@postgres:5432/exam" }
+
+  admit-card-worker:
+    <<: *worker
+    command: ["node", "dist/services/exam/admit-card-worker.js"]
+    environment: { <<: *env, SERVICE_NAME: admit-card-worker, DATABASE_URL: "postgres://exam:exam-local@postgres:5432/exam" }
+
+  ingest-worker:
+    <<: *worker
+    command: ["node", "dist/services/scanning/ingest-worker.js"]
+    environment: { <<: *env, SERVICE_NAME: ingest-worker, SHEET_READ_VERSION: "2", DATABASE_URL: "postgres://scanning:scanning-local@postgres:5432/scanning" }
+
+  scoring-worker:
+    <<: *worker
+    command: ["node", "dist/services/scoring/worker.js"]
+    environment: { <<: *env, SERVICE_NAME: scoring-worker, DATABASE_URL: "postgres://scoring:scoring-local@postgres:5432/scoring" }
+
+  pipeline-worker:
+    <<: *worker
+    command: ["node", "--max-old-space-size=3072", "dist/services/scoring/pipeline-worker.js"]
+    environment: { <<: *env, SERVICE_NAME: pipeline-worker, DATABASE_URL: "postgres://scoring:scoring-local@postgres:5432/scoring" }
+
+  lookup-projector:
+    <<: *worker
+    command: ["node", "dist/services/lookup/projector.js"]
+    environment: { <<: *env, SERVICE_NAME: lookup-projector, DATABASE_URL: "postgres://lookup:lookup-local@postgres:5432/lookup" }
+
+  sms-sender:
+    <<: *worker
+    command: ["node", "dist/services/notifications/worker.js"]
+    environment: { <<: *env, SERVICE_NAME: sms-sender, CHANNELS: sms, DATABASE_URL: "postgres://notifications:notifications-local@postgres:5432/notifications" }
+
+  whatsapp-sender:
+    <<: *worker
+    command: ["node", "dist/services/notifications/worker.js"]
+    environment: { <<: *env, SERVICE_NAME: whatsapp-sender, CHANNELS: whatsapp, DATABASE_URL: "postgres://notifications:notifications-local@postgres:5432/notifications" }
+
+  notifications-scheduler:
+    <<: *worker
+    command: ["node", "dist/services/notifications/worker.js"]
+    environment: { <<: *env, SERVICE_NAME: notifications-scheduler, CHANNELS: "scheduler,webhooks", DATABASE_URL: "postgres://notifications:notifications-local@postgres:5432/notifications" }
+
+  # ---------- simulators (each has GET/POST /faults and POST /reset) ----------
+  sim-gateway:
+    <<: *app
+    depends_on: { redis: { condition: service_healthy } }
+    command: ["node", "dist/simulators/payment-gateway.js"]
+    environment: { <<: *env, SERVICE_NAME: sim-gateway, PORT: "4001" }
+    ports: ["4001:4001"]
+
+  sim-sms:
+    <<: *app
+    depends_on: { redis: { condition: service_healthy } }
+    command: ["node", "dist/simulators/messaging-vendor.js"]
+    environment: { <<: *env, SERVICE_NAME: sim-sms, CHANNEL: sms, PORT: "4002" }
+
+  sim-whatsapp:
+    <<: *app
+    depends_on: { redis: { condition: service_healthy } }
+    command: ["node", "dist/simulators/messaging-vendor.js"]
+    environment: { <<: *env, SERVICE_NAME: sim-whatsapp, CHANNEL: whatsapp, PORT: "4003" }
+
+  sim-department:
+    <<: *app
+    depends_on: { redis: { condition: service_healthy } }
+    command: ["node", "dist/simulators/department.js"]
+    environment: { <<: *env, SERVICE_NAME: sim-department, PORT: "4004" }
+
+  sim-hub:
+    <<: *app
+    depends_on: { redis: { condition: service_healthy } }
+    command: ["node", "dist/simulators/hub.js"]
+    environment: { <<: *env, SERVICE_NAME: sim-hub, PORT: "4005", PLATFORM_URL: "http://gateway:8080" }
+
+  # ---------- demo data, runner, tests (run once) ----------
+  seed:
+    image: parikshahub:local
+    build: .
+    command: ["node", "dist/runner/cli.js", "demo", "--seed", "42", "--size", "${DEMO_SIZE:-600}"]
+    environment: &runnerenv
+      <<: *env
+      SERVICE_NAME: seed
+      PLATFORM_URL: http://gateway:8080
+      SIM_GATEWAY_URL: http://sim-gateway:4001
+      SIM_SMS_URL: http://sim-sms:4002
+      SIM_WHATSAPP_URL: http://sim-whatsapp:4003
+      SIM_DEPARTMENT_URL: http://sim-department:4004
+    depends_on: &alldeps
+      gateway: { condition: service_healthy }
+      registration: { condition: service_healthy }
+      payments: { condition: service_healthy }
+      exam: { condition: service_healthy }
+      scanning: { condition: service_healthy }
+      scoring: { condition: service_healthy }
+      lookup: { condition: service_healthy }
+      notifications: { condition: service_healthy }
+      sim-gateway: { condition: service_healthy }
+      sim-sms: { condition: service_healthy }
+      sim-whatsapp: { condition: service_healthy }
+      sim-department: { condition: service_healthy }
+
+  runner:
+    image: parikshahub:local
+    build: .
+    profiles: ["tools"]
+    entrypoint: ["node", "dist/runner/cli.js"]
+    environment: { <<: *runnerenv, SERVICE_NAME: runner }
+    depends_on: *alldeps
+
+  tests:
+    image: parikshahub:local
+    build: .
+    profiles: ["tools"]
+    entrypoint: ["npx", "vitest", "run"]
+    environment: { <<: *runnerenv, SERVICE_NAME: tests }
+    depends_on: *alldeps
+
+  loadtest:
+    image: parikshahub:local
+    build: .
+    profiles: ["tools"]
+    entrypoint: ["node", "dist/loadtest/results-lookup.js"]
+    environment: { <<: *runnerenv, SERVICE_NAME: loadtest }
+    depends_on: *alldeps
+
+volumes:
+  pgdata:
+  miniodata:
