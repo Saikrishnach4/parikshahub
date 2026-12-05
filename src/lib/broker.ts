@@ -107,7 +107,9 @@ export class Broker {
   /** Number of messages waiting in a queue (used for back-pressure). */
   async depth(queue: string): Promise<number> {
     // assertQueue (not checkQueue): checking a missing queue would close the channel.
-    const info = await this.publisher.assertQueue(queue, { durable: true, arguments: { 'x-max-priority': MAX_PRIORITY } });
+    // The arguments must match how the queue was declared: DLQ and parked queues have none.
+    const sideQueue = queue.endsWith('.dlq') || queue.endsWith('.parked');
+    const info = await this.publisher.assertQueue(queue, sideQueue ? { durable: true } : { durable: true, arguments: { 'x-max-priority': MAX_PRIORITY } });
     return info.messageCount;
   }
 
