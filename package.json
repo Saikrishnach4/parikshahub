@@ -12,7 +12,8 @@
     "test:integration": "vitest run test/integration",
     "test:e2e": "vitest run test/e2e",
     "runner": "node dist/runner/cli.js",
-    "loadtest": "node dist/loadtest/results-lookup.js"
+    "loadtest": "node dist/loadtest/results-lookup.js",
+    "bench:allocation": "node --max-old-space-size=3000 dist/loadtest/allocation-bench.js"
   },
   "engines": {
     "node": ">=22"
