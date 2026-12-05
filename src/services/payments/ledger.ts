@@ -2,6 +2,7 @@
 // with the order row locked, and announces itself through the outbox.
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Events } from '../../contracts/events';
+import { EXAM_FEE_PAISE } from '../../contracts/fees';
 import { Queues } from '../../contracts/topology';
 import type { Clock } from '../../lib/clock';
 import type { Db, Tx } from '../../lib/db';
@@ -11,8 +12,6 @@ import { enqueueJobs, publishEvent } from '../../lib/outbox';
 import * as gateway from './gateway-client';
 import { attempts, orders, payers, refunds } from './schema';
 
-export const EXAM_FEE_PAISE = 500_00;
-export const OBJECTION_FEE_PAISE = 100_00;
 /** An unpaid checkout is cancelled after this long, which allows a fresh attempt. */
 export const ATTEMPT_EXPIRY_MS = 30 * 60_000;
 
