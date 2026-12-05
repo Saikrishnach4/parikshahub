@@ -235,7 +235,11 @@ export function registerRoutes(app: Express, rt: Runtime): void {
     // The primary key (sheet, key) already forbids this; the runner checks it anyway.
     const [duplicateScores] = await rows<{ n: number }>(rt.db, sql`
       select count(*)::int as n from (select sheet_id, key_id from scores group by 1, 2 having count(*) > 1) d`);
-    res.json({ sheets: sheetCount.n, duplicateApplicants, duplicateScores: duplicateScores.n, meritEntriesWithoutTrace: untraceable[0].n });
+    const sheetReadVersions = {
+      v1: Number((await rt.redis.get('ph:stats:sheet-read:v1')) ?? 0),
+      v2: Number((await rt.redis.get('ph:stats:sheet-read:v2')) ?? 0),
+    };
+    res.json({ sheets: sheetCount.n, duplicateApplicants, duplicateScores: duplicateScores.n, meritEntriesWithoutTrace: untraceable[0].n, sheetReadVersions });
   });
 
   app.post('/admin/chaos', async (req, res) => {
@@ -253,7 +257,7 @@ export function registerRoutes(app: Express, rt: Runtime): void {
   app.post('/admin/reset', async (req, res) => {
     requireRole(req, 'controller');
     if (!config.allowReset()) throw new HttpError(403, 'Reset is disabled', 'forbidden');
-    await rt.redis.del(CHAOS_KEY, `${CHAOS_KEY}:crashes`);
+    await rt.redis.del(CHAOS_KEY, `${CHAOS_KEY}:crashes`, 'ph:stats:sheet-read:v1', 'ph:stats:sheet-read:v2');
     await resetTables(rt, ['candidates', 'sheets', 'shift_closures', 'answer_keys', 'scores', 'scoring_runs', 'scoring_chunks', 'objections', 'posts', 'normalisation_versions', 'normalised_marks', 'result_revisions', 'merit_entries']);
     res.json({ ok: true });
   });

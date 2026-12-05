@@ -184,6 +184,8 @@ export function hubFor(centreCode: string): string {
 export interface ExamDayOptions {
   absent?: Set<string>; // roll numbers marked absent
   attendanceFirst?: boolean;
+  /** Centres whose attendance does not arrive at all during the exam day (they were offline). */
+  offlineCentres?: Set<string>;
   faultsFor?: (batchId: string, sheets: PaperSheet[]) => HubFaults;
 }
 
@@ -198,6 +200,7 @@ export async function examDay(ctx: Ctx, opts: ExamDayOptions = {}): Promise<{ sh
 
   const sendAttendance = async () => {
     for (const [centreCode, list] of byCentre) {
+      if (opts.offlineCentres?.has(centreCode)) continue;
       const hubToken = await ctx.platform.login(`hub-${hubFor(centreCode)}`, DEMO_PASSWORD());
       await ctx.platform.call('POST', '/api/scanning/attendance', {
         centreCode,

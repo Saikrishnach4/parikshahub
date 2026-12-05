@@ -185,6 +185,13 @@ services:
     command: ["node", "dist/services/scanning/ingest-worker.js"]
     environment: { <<: *env, SERVICE_NAME: ingest-worker, SHEET_READ_VERSION: "2", DATABASE_URL: "postgres://scanning:scanning-local@postgres:5432/scanning" }
 
+  # An older build of the same worker, still publishing scan.sheet-read v1, running
+  # side by side with the new one during a rolling upgrade (scenario 17).
+  ingest-worker-legacy:
+    <<: *worker
+    command: ["node", "dist/services/scanning/ingest-worker.js"]
+    environment: { <<: *env, SERVICE_NAME: ingest-worker-legacy, SHEET_READ_VERSION: "1", DATABASE_URL: "postgres://scanning:scanning-local@postgres:5432/scanning" }
+
   scoring-worker:
     <<: *worker
     command: ["node", "dist/services/scoring/worker.js"]

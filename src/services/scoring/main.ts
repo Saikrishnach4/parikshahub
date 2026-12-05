@@ -33,6 +33,8 @@ async function main() {
     // Accepts v1 and v2 (upcast to v2). A future v3 is parked, not guessed at.
     [Events.SheetRead]: async (message, tx) => {
       const p = upcast<SheetReadV2>(message, SHEET_READ_SUPPORTED);
+      // Statistics only (scenario 17 shows both shapes arriving side by side).
+      await rt.redis.incr(`ph:stats:sheet-read:v${message.version}`);
       await tx
         .insert(sheets)
         .values({
