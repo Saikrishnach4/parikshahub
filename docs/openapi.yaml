@@ -756,6 +756,42 @@ paths:
       responses:
         '200': {description: OK}
         '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /notifications/admin/queues:
+    get:
+      tags: ["notifications"]
+      summary: "Depth of every queue, its DLQ and its parked queue."
+      x-roles: "controller"
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {type: object, properties: {queue: {type: string}, ready: {type: integer}, dlq: {type: integer}, parked: {type: integer}}}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /notifications/admin/queues/{queue}/replay:
+    post:
+      tags: ["notifications"]
+      summary: "Move messages from <queue>.dlq (or .parked) back to <queue> with a fresh attempt count."
+      x-roles: "controller"
+      parameters:
+        - {name: queue, in: path, required: true, schema: {type: string}, example: "exam.admit-cards"}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                from: {type: string, enum: [dlq, parked], default: dlq}
+                max: {type: integer, minimum: 1, maximum: 100000, default: 1000}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {queue: {type: string}, from: {type: string}, moved: {type: integer}}}
+        '4XX': {description: Error, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
   /registration/admin/reset:
     post:
       tags: ["registration"]
