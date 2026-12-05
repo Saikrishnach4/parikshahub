@@ -26,6 +26,11 @@ export function createApp(): express.Express {
     const incoming = req.header(TRACE_HEADER);
     withTrace(incoming, () => {
       res.setHeader(TRACE_HEADER, currentTraceId());
+      const started = Date.now();
+      const traceId = currentTraceId(); // 'finish' fires outside this async context, so keep the ID
+      if (req.path !== '/health') {
+        res.on('finish', () => log.info({ traceId, method: req.method, path: req.path, status: res.statusCode, ms: Date.now() - started }, 'request'));
+      }
       next();
     });
   });

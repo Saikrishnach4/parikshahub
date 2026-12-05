@@ -145,7 +145,11 @@ export class Broker {
     }
     const current = message;
     try {
-      await withTrace(current.traceId, () => handler(current, { attempt, redelivered: raw.fields.redelivered }));
+      await withTrace(current.traceId, async () => {
+        const started = Date.now();
+        await handler(current, { attempt, redelivered: raw.fields.redelivered });
+        log.info({ queue, type: current.type, version: current.version, messageId: current.messageId, attempt, ms: Date.now() - started }, 'handled');
+      });
       channel.ack(raw);
     } catch (err) {
       await withTrace(current.traceId, async () => {
