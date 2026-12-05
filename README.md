@@ -2,10 +2,32 @@
 
 ParikshaHub takes the Saptagiri State Recruitment Board's written exam from application to final selection. It covers fees, centre allocation, admit cards, answer sheet scanning, scoring, objections, result publication, and notifications to candidates and departments. It is built so that last year's failures cannot happen again, even under retries, crashes, duplicates and reordering.
 
-- **Live URL:** _to be added_ (see [docs/operations.md](docs/operations.md#deploying))
+- **Live URL:** https://conferences-heater-girlfriend-caps.trycloudflare.com (see [Live demo](#live-demo))
 - **Walkthrough video (≤ 3 min):** _to be added_
 
 All data in this repository is generated and fake. No secrets: every password in `docker-compose.yml` protects a local demo only.
+
+
+## Live demo
+
+A running instance is on the web, hosted from a development machine through a Cloudflare quick tunnel. The hostname can change if the machine or the tunnel restarts. It is a demonstration, not a production deployment.
+
+- **Web UI and API:** https://conferences-heater-girlfriend-caps.trycloudflare.com
+- **Payment checkout:** https://pack-injection-development-towards.trycloudflare.com — candidates are sent here automatically when they pay; you do not need to open it yourself.
+
+All accounts and candidates below are generated fake data.
+
+| Role | Username | Password |
+|---|---|---|
+| Candidate |  |  (date of birth) |
+| Controller of examinations |  |  |
+| Subject expert |  |  |
+| Sheet reviewer |  |  |
+| Helpdesk |  |  |
+| Department |  |  |
+| Scanning hub |  |  |
+
+The seeded exam already has results published, so you can look up  /  on the public result page without logging in. QR checks live at .
 
 ## One-command setup
 
