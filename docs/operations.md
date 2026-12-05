@@ -39,7 +39,9 @@ Configuration is environment variables only (see `.env.example` and `docker-comp
 
 **How it works.** Allocation writes the seats and queues card jobs of 50 cards each, at bulk priority. The admit card workers render PDFs into object storage. Candidates read their card's status from the lookup read model. They get the PDF if it is ready, or "queued, position N" if it is not. They are never given an error and never wait on a worker.
 
-ADMIT_CARD_NUMBERS_PLACEHOLDER
+**Measured.** Scenario 4 renders 3,000 cards with one admit card worker (jobs of 50, `--scale admit-card-worker=N` adds more) and kills the worker half-way. The whole run, including the crash, the restart and the sweep that re-queues unfinished jobs, took about 55 s. That is roughly 50–60 cards per second per worker in this setup (PDF rendering is the cost).
+
+**Estimate.** 9 lakh cards at 55 per second is about 4.5 hours with one worker, and about 30 minutes with 10 workers. Rendering is stateless and parallel, so adding workers is the lever. Object storage writes (about 9 lakh small PDFs) are not the limit.
 
 **Priorities.** A reissued card (centre cancelled, details corrected) is queued at priority 9 and jumps the bulk run. Scenario 3 shows this: reissued cards are ready while the bulk run is still going.
 
@@ -53,7 +55,17 @@ ADMIT_CARD_NUMBERS_PLACEHOLDER
 
 ### Measured (one machine, everything in Docker)
 
-LOADTEST_NUMBERS_PLACEHOLDER
+`GET /api/lookup/results/{roll}?dob=` through the gateway, 3,000 different candidates, 15 seconds per row (`docker compose run --rm loadtest`):
+
+| Connections | Requests/s (avg) | p50 | p99 | Errors / non-2xx |
+|---|---|---|---|---|
+| 50 | 3,260 | 14 ms | 28 ms | 0 / 0 |
+| 100 | 3,506 | 28 ms | 51 ms | 0 / 0 |
+| 200 | 3,332 | 58 ms | 105 ms | 0 / 1 |
+| 400 | 3,273 | 112 ms | 223 ms | 0 / 0 (one request took 4 s) |
+| 200, **scoring stopped** | 3,254 | 59 ms | 138 ms | 0 / 0 |
+
+Throughput levels off at about **3,300 requests per second** from 50 connections upward. After that, extra connections only add waiting time (latency grows in proportion). That means one gateway process and one lookup process are saturated, and the machine's 8 CPUs are shared with the load generator and the rest of the stack. At 400 connections one request took 4 s, which is where it starts to struggle. Stopping the scoring services changes nothing, which is the point of the read model. Scenario 12 measured 1,300–1,400 lookups per second with its own mix, on a stack that was also running everything else.
 
 ### What breaks first, and what to do about it
 

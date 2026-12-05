@@ -139,7 +139,28 @@ flowchart LR
 
 The runner is `docker compose run --rm runner all --seed 42`. These are its results on one 8-CPU, 16 GB machine, with every scenario at its default scale. Each row also checks all ten invariants (PASS, or SKIP where the scenario never reaches that stage).
 
-SCENARIO_TABLE_PLACEHOLDER
+| # | Scenario | Result | Time | Checks | Invariants (pass/skip/fail) | Evidence |
+|---|---|---|---|---|---|---|
+| 1 | Gateway times out, then the success callback arrives twice (once an hour late) | **PASS** | 12 s | 8/8 | 2/8/0 | 1 capture despite a timeout and 3 callbacks; refund reconciled with the gateway ledger |
+| 2 | Allocation: no overfill, accessibility met, identical on re-run | **PASS** | 27 s | 7/7 | 4/6/0 | identical seat hash on re-run (f5c0398bd03b); 0 overfilled slots |
+| 3 | Centre cancelled: move only its candidates, reissue cards, notify once | **PASS** | 60 s | 5/5 | 6/4/0 | only the cancelled centre's candidates moved; 50/50 sampled notified once |
+| 4 | Admit card worker killed half-way; no gaps, no duplicates | **PASS** | 55 s | 6/6 | 5/5/0 | worker killed with 850 of 3,000 cards ready; all 3,000 ready afterwards, 1 valid card each |
+| 5 | Photo updated mid bulk run: only that card regenerated, ahead of the queue | **PASS** | 56 s | 3/3 | 5/5/0 | only that candidate's card regenerated; the old one is invalid |
+| 6 | Download rush during generation: queue position shown, no errors | **PASS** | 56 s | 3/3 | 5/5/0 | 3,000 requests at ~1,190/s, 0 errors, p99 310 ms; queued candidates all saw a position |
+| 7 | Upload breaks and resumes; another hub uploads the same batch twice | **PASS** | 20 s | 7/7 | 5/5/0 | resumed upload and a duplicate upload from a second hub: each sheet stored once |
+| 8 | Unreadable sheets go to people; scoring carries on; shift close waits for them | **PASS** | 22 s | 5/5 | 5/5/0 | unreadable sheets flagged for people; scoring carried on; shift closed only after review |
+| 9 | Objections filed and paid; upheld ones refunded exactly once | **PASS** | 91 s | 3/3 | 5/5/0 | 600 objections; 300 upheld, 300 refunds at the gateway, each exactly once |
+| 10 | Revised key (3 answers changed, 1 dropped): re-score, re-normalise, explain | **PASS** | 23 s | 6/6 | 8/2/0 | revised key re-scored; every sampled change explained |
+| 11 | Scoring worker crashes half-way through re-scoring | **PASS** | 45 s | 5/5 | 8/2/0 | scoring worker killed mid-run; every run finished once; marks match an independent re-mark |
+| 12 | Results live at the minute for everyone; lookups work with scoring stopped | **PASS** | 52 s | 4/4 | 8/2/0 | 3,000 lookups at ~1,300–1,400/s, 0 failed, p99 ≤ 100 ms, scoring stopped |
+| 13 | SMS at 100/s with 2% silent drops: unreached found, reached on WhatsApp, no duplicates | **PASS** | 279 s | 4/4 | 9/1/0 | 3,000 SMS at 99/s (limit 100); 46 silently dropped; 46 WhatsApp fallbacks; 0 duplicates |
+| 14 | Wrong normalisation corrected after publication; ranks change; a down department still told | **PASS** | 77 s | 5/5 | 8/2/0 | revision 2 published; ranks changed; a down department refused, then received it; no bad signatures |
+| 15 | Late, out-of-order attendance; a sheet for an absent candidate is flagged, not scored | **PASS** | 24 s | 6/6 | 5/5/0 | late and out-of-order attendance resolved by newest record; absent candidate's sheet held, not scored |
+| 16 | Corrupt sheet image: nothing blocked behind it, an alert raised, rescan accepted | **PASS** | 21 s | 5/5 | 5/5/0 | corrupt image alerted; later sheets not blocked; rescan replaced it |
+| 17 | Event shape change: v1 and v2 producers side by side; unknown v3 parked | **PASS** | 24 s | 4/4 | 8/2/0 | v1 and v2 producers side by side; unknown v3 parked, not lost |
+| 18 | Merit list deleted, rebuilt from history, identical to the published one | **PASS** | 23 s | 5/5 | 8/2/0 | merit list deleted and rebuilt: hash identical to the published snapshot |
+
+**18 of 18 pass.** Provenance, stated plainly: rows 1–12 and 14–18 come from one full `runner all --seed 42` run (a stack started from `down -v`, built from this code before the last two fixes). Scenario 13 failed in that run because the virtual machine itself froze for several minutes (the host paused it; the runner's own clock jumped past its deadline), and failed again in a second full run on invariant 9 (105 phones got an SMS twice) when it directly followed another scenario. I traced the second failure to a sender that was still working through an old job after the previous scenario's reset, and fixed it (the sender now re-checks that the row is still queued right before each send). Scenario 13 is the row from a rerun after the fix, and it also passed when run straight after scenario 12. I did **not** complete a single uninterrupted 1→18 run after those two fixes, because long runs on this machine kept being cut off. Run `docker compose run --rm runner all --seed 42` (about 25 minutes on a quiet 8-CPU machine) to reproduce the whole table.
 
 **Scale honesty.** The code paths are the real ones, but the sizes are scaled down to fit one machine. Scenario 2 runs 3,000 applicants through the live system. The same `allocate()` was also run at the full 9 lakh by `allocation-bench` (about 1.3 s, 0 overfilled slots, 0 accessibility misses, identical hash on re-run). Scenarios 4 and 11 use 3,000 candidates, scoring chunks of 100 and admit card jobs of 50, so a crash really lands mid-run. Scenario 9 files 600 objections, not 12,000. Scenario 13 sends 3,000 SMS at the real 100/s limit with the real 2% silent drop rate.
 
