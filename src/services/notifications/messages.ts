@@ -93,6 +93,10 @@ export async function sendBatch(deps: SendDeps, channel: Channel, ids: string[])
   for (const { n, phone } of list) {
     for (;;) {
       await takeSendSlot(deps.redis, channel, perSecond);
+      // The list was read a while ago (a job can wait on the rate limit for a minute).
+      // Send only if the row is still waiting: it may have been sent by a redelivery, or removed by a reset.
+      const stillQueued = await deps.db.select({ id: notifications.id }).from(notifications).where(and(eq(notifications.id, n.id), eq(notifications.status, 'QUEUED')));
+      if (stillQueued.length === 0) break;
       const res = await httpJson<{ vendorMessageId?: string }>(`${vendorUrl}/messages`, {
         method: 'POST',
         body: { clientMessageId: n.id, to: phone, text: n.text, ref: n.ref, receiptUrl },
