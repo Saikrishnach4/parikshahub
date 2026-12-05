@@ -19,15 +19,15 @@ All accounts and candidates below are generated fake data.
 
 | Role | Username | Password |
 |---|---|---|
-| Candidate |  |  (date of birth) |
-| Controller of examinations |  |  |
-| Subject expert |  |  |
-| Sheet reviewer |  |  |
-| Helpdesk |  |  |
-| Department |  |  |
-| Scanning hub |  |  |
+| Candidate | `SSRB260000001` | `2003-09-05` (date of birth) |
+| Controller of examinations | `controller` | `demo1234` |
+| Subject expert | `expert` | `demo1234` |
+| Sheet reviewer | `reviewer` | `demo1234` |
+| Helpdesk | `helpdesk` | `demo1234` |
+| Department | `dept-DEPT01` | `demo1234` |
+| Scanning hub | `hub-H01` | `demo1234` |
 
-The seeded exam already has results published, so you can look up  /  on the public result page without logging in. QR checks live at .
+The seeded exam already has results published, so you can look up `SSRB260000001` / `2003-09-05` on the public result page without logging in. QR checks live at `/verify/<cardId>`.
 
 ## One-command setup
 
