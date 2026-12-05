@@ -117,7 +117,7 @@ export async function checkRevisions(ctx: Ctx): Promise<InvariantResult[]> {
   }
   for (const r of revisions) {
     const keys = Object.values(r.provisionalKeyIds ?? {});
-    if (r.status === 'STAGED' && !r.snapshotSha) p6.push(`revision ${r.revisionNo} staged without a snapshot`);
+    if (r.status === 'STAGED' && !r.snapshotSha256) p6.push(`revision ${r.revisionNo} staged without a snapshot`);
     if (keys.length === 0 && r.status === 'STAGED') p6.push(`revision ${r.revisionNo} has no provisional key record`);
   }
   const p7: string[] = [];

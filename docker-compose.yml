@@ -89,7 +89,8 @@ services:
       retries: 30
 
   minio:
-    image: minio/minio:latest
+    # The official minio/minio image is no longer on Docker Hub; pgsty/minio is a maintained build of the same server.
+    image: ${MINIO_IMAGE:-pgsty/minio:latest}
     restart: unless-stopped
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
@@ -278,6 +279,7 @@ services:
     build: .
     profiles: ["tools"]
     entrypoint: ["node", "dist/runner/cli.js"]
+    volumes: ["./reports:/app/reports"]
     environment: { <<: *runnerenv, SERVICE_NAME: runner }
     depends_on: *alldeps
 
@@ -294,6 +296,7 @@ services:
     build: .
     profiles: ["tools"]
     entrypoint: ["node", "dist/loadtest/results-lookup.js"]
+    volumes: ["./reports:/app/reports"]
     environment: { <<: *runnerenv, SERVICE_NAME: loadtest }
     depends_on: *alldeps
 

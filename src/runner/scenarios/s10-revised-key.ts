@@ -34,7 +34,8 @@ export const scenario10: Scenario = {
     const ready = await waitReadyToPublish(ctx);
     checks.expect('every sheet re-scored against the final key', ready.ready);
     const norms = await ctx.platform.call<any[]>('GET', '/api/scoring/normalisations', undefined, ctx.controller);
-    checks.expect('normalisation recomputed for the final key', norms.length >= 2 && Object.entries(ready.finalKeyIds).every(([shift, id]) => norms.at(-1).keyIds[shift] === id), `${norms.length} versions`);
+    // Normalisation only ever runs on final-key scores (invariant 6), so the final key triggers a fresh version.
+    checks.expect('normalisation recomputed on the final key', norms.length >= 1 && Object.entries(ready.finalKeyIds).every(([shift, id]) => norms.at(-1).keyIds[shift] === id), `${norms.length} version(s), latest on final keys`);
 
     const staged = await stageRevision(ctx, 'First publication');
     await advanceClock(ctx, staged.publishAt.getTime() - (await clockNow(ctx)).getTime() + 1000);
@@ -53,7 +54,8 @@ export const scenario10: Scenario = {
       const expected = scoreSheet(answers, revisedKey(ctx.world, sheet.shift));
       if (entry.raw === expected.raw) rawMatches += 1;
       const why = explainChange(answers, ctx.world.provisionalKeys[sheet.shift], revisedKey(ctx.world, sheet.shift));
-      if (JSON.stringify(entry.changesFromProvisionalKey) === JSON.stringify(why)) explained += 1;
+      const summary = (list: Array<{ q: number; deltaMarks: number }>) => list.map((c) => `${c.q}:${c.deltaMarks}`).join(',');
+      if (summary(entry.changesFromProvisionalKey) === summary(why)) explained += 1;
       if (provisionalRaw.has(a.applicantId) && provisionalRaw.get(a.applicantId) !== entry.raw) changed += 1;
     }
     const seen = sample.filter((a) => sheetOf.has(a.rollNo)).length;

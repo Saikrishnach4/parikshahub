@@ -5,3 +5,4 @@ web/dist/
 .env
 *.log
 loadtest-results/
+reports/
