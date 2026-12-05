@@ -6,6 +6,7 @@ import { createApp, finish, listen } from '../../lib/http';
 import { startRuntime } from '../../lib/runtime';
 import { registerRoutes } from './routes';
 import { applicants } from './schema';
+import { ensureDemoStaff } from './demo-staff';
 
 async function main() {
   const rt = await startRuntime({ dbUrlEnv: 'DATABASE_URL', relay: true });
@@ -17,6 +18,8 @@ async function main() {
       await tx.update(applicants).set({ feeStatus: p.mode }).where(eq(applicants.id, p.applicantId));
     },
   });
+
+  if (process.env.DEMO_USERS !== 'false') await ensureDemoStaff(rt.db);
 
   const app = createApp();
   registerRoutes(app, rt);

@@ -4,6 +4,7 @@ import { Queues } from '../../contracts/topology';
 import { consumeJobs, everyWithLock } from '../../lib/consumers';
 import { rows } from '../../lib/db';
 import { log } from '../../lib/logger';
+import { sleep } from '../../lib/outbox';
 import { startRuntime } from '../../lib/runtime';
 import { renderCards, requeueStuckCards } from './admit-cards';
 import { CHAOS_KEY } from './routes';
@@ -18,6 +19,7 @@ async function main() {
     if (raw === null) return;
     if (renderedSinceStart >= Number(raw)) {
       await rt.redis.del(CHAOS_KEY('admit-cards'));
+      await rt.redis.incr(`${CHAOS_KEY('admit-cards')}:crashes`);
       log.error('chaos: admit card worker crashing on purpose in the middle of a job');
       process.exit(137);
     }
@@ -28,6 +30,9 @@ async function main() {
     Queues.admitCards,
     async (message) => {
       const { cardIds } = message.payload as { cardIds: string[] };
+      // Scenario switch: slow each job down so a bulk run stays "in progress" long enough to watch.
+      const slowMs = Number((await rt.redis.get(`${CHAOS_KEY('admit-cards')}:slow-ms`)) ?? 0);
+      if (slowMs > 0) await sleep(slowMs);
       renderedSinceStart += cardIds.length;
       await renderCards({ db: rt.db, clock: rt.clock, store: rt.store, beforeCommit: maybeCrash }, cardIds);
     },

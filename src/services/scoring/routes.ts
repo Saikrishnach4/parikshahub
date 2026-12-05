@@ -242,11 +242,16 @@ export function registerRoutes(app: Express, rt: Runtime): void {
     res.json({ ok: true });
   });
 
+  app.get('/admin/chaos', async (req, res) => {
+    requireRole(req, 'controller');
+    res.json({ crashes: Number((await rt.redis.get(`${CHAOS_KEY}:crashes`)) ?? 0) });
+  });
+
   app.post('/admin/reset', async (req, res) => {
     requireRole(req, 'controller');
     if (!config.allowReset()) throw new HttpError(403, 'Reset is disabled', 'forbidden');
+    await rt.redis.del(CHAOS_KEY, `${CHAOS_KEY}:crashes`);
     await resetTables(rt, ['candidates', 'sheets', 'shift_closures', 'answer_keys', 'scores', 'scoring_runs', 'scoring_chunks', 'objections', 'posts', 'normalisation_versions', 'normalised_marks', 'result_revisions', 'merit_entries']);
-    await rt.redis.del(CHAOS_KEY);
     res.json({ ok: true });
   });
 }

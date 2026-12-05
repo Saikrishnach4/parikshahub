@@ -36,6 +36,12 @@ export function registerRoutes(app: Express, rt: Runtime): void {
     res.json({ imported: list.length });
   });
 
+  app.get('/candidates/summary', async (req, res) => {
+    requireRole(req, 'controller');
+    const [row] = await rows(rt.db, sql`select count(*)::int as known, count(*) filter (where fee_settled)::int as fee_settled from candidates`);
+    res.json(row);
+  });
+
   app.get('/centres', async (req, res) => {
     requireRole(req, 'controller', 'helpdesk');
     const list = await rows(rt.db, sql`
@@ -116,6 +122,15 @@ export function registerRoutes(app: Express, rt: Runtime): void {
     res.status(202).json(run);
   });
 
+  /** All seats, paged by applicant ID (controller; used by centres' attendance export). */
+  app.get('/seats', async (req, res) => {
+    requireRole(req, 'controller');
+    const after = String(req.query.after ?? '');
+    const list = await rt.db.select().from(seats).where(sql`${seats.applicantId} > ${after}`).orderBy(seats.applicantId).limit(Math.min(Number(req.query.limit ?? 5000), 5000));
+    const centreCodes = new Map((await rt.db.select({ id: centres.id, code: centres.code }).from(centres)).map((c) => [c.id, c.code]));
+    res.json(list.map((s) => ({ ...s, centreCode: centreCodes.get(s.centreId) })));
+  });
+
   app.get('/seats/:applicantId', async (req, res) => {
     requireSelfOrStaff(req, req.params.applicantId, 'controller', 'helpdesk');
     const [seat] = await rt.db.select().from(seats).where(eq(seats.applicantId, req.params.applicantId));
@@ -149,16 +164,28 @@ export function registerRoutes(app: Express, rt: Runtime): void {
   /** Scenario runner: make a worker crash itself after N more cards (or jobs). */
   app.post('/admin/chaos', async (req, res) => {
     requireRole(req, 'controller');
-    const body = z.object({ worker: z.enum(['admit-cards', 'allocation']), crashAfter: z.number().int().min(0) }).parse(req.body);
-    await rt.redis.set(CHAOS_KEY(body.worker), String(body.crashAfter));
+    const body = z
+      .object({ worker: z.enum(['admit-cards', 'allocation']), crashAfter: z.number().int().min(0).optional(), slowMsPerJob: z.number().int().min(0).optional() })
+      .parse(req.body);
+    if (body.crashAfter !== undefined) await rt.redis.set(CHAOS_KEY(body.worker), String(body.crashAfter));
+    if (body.slowMsPerJob !== undefined) await rt.redis.set(`${CHAOS_KEY(body.worker)}:slow-ms`, String(body.slowMsPerJob));
     res.json({ ok: true });
+  });
+
+  /** How many times each worker has crashed on purpose (the runner uses this as proof). */
+  app.get('/admin/chaos', async (req, res) => {
+    requireRole(req, 'controller');
+    res.json({
+      'admit-cards': Number((await rt.redis.get(`${CHAOS_KEY('admit-cards')}:crashes`)) ?? 0),
+      allocation: Number((await rt.redis.get(`${CHAOS_KEY('allocation')}:crashes`)) ?? 0),
+    });
   });
 
   app.post('/admin/reset', async (req, res) => {
     requireRole(req, 'controller');
     if (!config.allowReset()) throw new HttpError(403, 'Reset is disabled', 'forbidden');
+    await rt.redis.del(CHAOS_KEY('admit-cards'), `${CHAOS_KEY('admit-cards')}:slow-ms`, `${CHAOS_KEY('admit-cards')}:crashes`, `${CHAOS_KEY('allocation')}:crashes`);
     await resetTables(rt, ['candidates', 'centres', 'slots', 'allocation_runs', 'seats', 'seat_changes', 'admit_cards']);
-    await rt.redis.del(CHAOS_KEY('admit-cards'), CHAOS_KEY('allocation'));
     res.json({ ok: true });
   });
 }

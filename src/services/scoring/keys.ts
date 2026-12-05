@@ -9,7 +9,8 @@ import { enqueueJobs, publishEvent } from '../../lib/outbox';
 import type { KeyItem } from './marking';
 import { answerKeys, scoringChunks, scoringRuns, sheets } from './schema';
 
-export const SHEETS_PER_CHUNK = 500;
+/** Sheets per re-scoring job. Smaller chunks repeat less work after a crash. */
+export const SHEETS_PER_CHUNK = Number(process.env.SCORING_CHUNK_SIZE ?? 500);
 export type AnswerKey = typeof answerKeys.$inferSelect;
 
 /** The newest key of a stage for a shift (FINAL beats PROVISIONAL when stage is omitted). */

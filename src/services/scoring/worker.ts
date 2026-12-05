@@ -17,6 +17,7 @@ async function main() {
     const raw = await rt.redis.get(CHAOS_KEY);
     if (raw !== null && chunksSeen > Number(raw)) {
       await rt.redis.del(CHAOS_KEY);
+      await rt.redis.incr(`${CHAOS_KEY}:crashes`);
       log.error('chaos: scoring worker crashing on purpose half-way through a chunk');
       process.exit(137);
     }

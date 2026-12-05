@@ -48,11 +48,12 @@ export function registerRoutes(app: Express, rt: Runtime): void {
   });
 
   app.get('/objections/:objectionId', async (req, res) => {
-    requireRole(req, 'candidate', 'expert', 'controller');
+    const who = requireRole(req, 'candidate', 'expert', 'controller');
     const [order] = await rt.db
       .select()
       .from(orders)
       .where(and(eq(orders.purpose, 'OBJECTION'), eq(orders.reference, req.params.objectionId)));
+    if (order && who.role === 'candidate' && order.applicantId !== who.applicantId) throw new HttpError(403, 'Not your objection', 'forbidden');
     const refund = order ? await rt.db.select().from(refunds).where(eq(refunds.orderId, order.id)) : [];
     res.json({ order: order ?? null, refunds: refund });
   });
@@ -95,6 +96,16 @@ export function registerRoutes(app: Express, rt: Runtime): void {
         (select count(*) from refunds where status = 'COMPLETED')::int as refunds_completed,
         (select count(*) from callbacks)::int as callbacks_received`);
     res.json(result.rows[0]);
+  });
+
+  /** Which order each attempt belongs to, so the runner can match the gateway's own ledger. */
+  app.get('/admin/attempts', async (req, res) => {
+    requireRole(req, 'controller');
+    const result = await rt.db.execute(sql`
+      select a.id as attempt_id, o.purpose, o.reference, o.applicant_id, o.amount_paise, o.status as order_status
+      from attempts a join orders o on o.id = a.order_id`);
+    const waived = await rt.db.execute(sql`select reference, applicant_id from orders where status = 'WAIVED'`);
+    res.json({ attempts: result.rows, waived: waived.rows });
   });
 
   app.post('/admin/reset', async (req, res) => {
