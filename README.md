@@ -13,7 +13,7 @@ All data in this repository is generated and fake. No secrets: every password in
 A running instance is on the web, hosted from a development machine through a Cloudflare quick tunnel. The hostname can change if the machine or the tunnel restarts. It is a demonstration, not a production deployment.
 
 - **Web UI and API:** https://unsubscribe-securities-jones-concerns.trycloudflare.com
-- **Payment checkout:** https://leave-external-sometimes-ringtones.trycloudflare.com — candidates are sent here automatically when they pay; you do not need to open it yourself.
+- **Payment checkout:** https://spotlight-hats-susan-corresponding.trycloudflare.com — candidates are sent here automatically when they pay; you do not need to open it yourself.
 
 All accounts and candidates below are generated fake data.
 
