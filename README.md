@@ -3,10 +3,15 @@
 ParikshaHub takes the Saptagiri State Recruitment Board's written exam from application to final selection. It covers fees, centre allocation, admit cards, answer sheet scanning, scoring, objections, result publication, and notifications to candidates and departments. It is built so that last year's failures cannot happen again, even under retries, crashes, duplicates and reordering.
 
 - **Live URL:** https://shakespeare-relationships-donor-brokers.trycloudflare.com (see [Live demo](#live-demo))
-- **Walkthrough video (≤ 3 min):** _to be added_
+- **Demo video (2:50):** [Watch on Google Drive](https://drive.google.com/file/d/1SZsVnKtRf4i4Lb8X816PjvASSf26Vh2E/view) — captioned, no audio. Covers the architecture, one candidate's flow, and scenario 4 run live with the admit-card worker killed.
 
 All data in this repository is generated and fake. No secrets: every password in `docker-compose.yml` protects a local demo only.
 
+## Demo video
+
+A 2:50 captioned walkthrough (no audio) covers the architecture, one candidate's flow, and scenario 4 run live with the admit-card worker killed.
+
+[Watch the demo video](https://drive.google.com/file/d/1SZsVnKtRf4i4Lb8X816PjvASSf26Vh2E/view)
 
 ## Live demo
 
