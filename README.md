@@ -2,7 +2,7 @@
 
 ParikshaHub takes the Saptagiri State Recruitment Board's written exam from application to final selection. It covers fees, centre allocation, admit cards, answer sheet scanning, scoring, objections, result publication, and notifications to candidates and departments. It is built so that last year's failures cannot happen again, even under retries, crashes, duplicates and reordering.
 
-- **Live URL:** https://enabling-teddy-recognized-song.trycloudflare.com (see [Live demo](#live-demo))
+- **Live URL:** https://versions-succeed-terrace-incomplete.trycloudflare.com (see [Live demo](#live-demo))
 - **Demo video (2:50):** [Watch on Google Drive](https://drive.google.com/file/d/1SZsVnKtRf4i4Lb8X816PjvASSf26Vh2E/view) — captioned, no audio. Covers the architecture, one candidate's flow, and scenario 4 run live with the admit-card worker killed.
 
 All data in this repository is generated and fake. No secrets: every password in `docker-compose.yml` protects a local demo only.
@@ -17,7 +17,7 @@ A 2:50 captioned walkthrough (no audio) covers the architecture, one candidate's
 
 A running instance is on the web, hosted from a development machine through a Cloudflare quick tunnel. The hostname can change if the machine or the tunnel restarts. It is a demonstration, not a production deployment.
 
-- **Web UI and API:** https://enabling-teddy-recognized-song.trycloudflare.com
+- **Web UI and API:** https://versions-succeed-terrace-incomplete.trycloudflare.com
 - **Payment checkout:** https://grounds-michel-pontiac-opinions.trycloudflare.com — candidates are sent here automatically when they pay; you do not need to open it yourself.
 
 All accounts and candidates below are generated fake data.
